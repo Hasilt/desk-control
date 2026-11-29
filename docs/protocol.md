@@ -320,6 +320,18 @@ from 1.0 s later.
 - No frame arrived for the first 10 s after subscribing; they started around a
   keypad press. This suggests the desk stops reporting when idle.
 
+### Second movement test (2026-11-30)
+
+Same single up frame, first stop 2.5 s later.
+
+- The desk did not move; status stayed `40` and frames continued every 100 ms.
+- The up frame went out about 11 s after the last keypad movement ended. In the
+  first test the gap was about 6 s.
+- Unconfirmed explanation: the control box ignores or only wakes on a command
+  after some idle time. A lost write-without-response is also possible. Height
+  frames continuing does not show that commands are accepted.
+- Self-stop behaviour remains untested.
+
 ## Open questions
 
 1. Does the desk keep moving after one command until a stop arrives, or stop by
