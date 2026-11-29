@@ -344,14 +344,24 @@ Same single up frame, stop 2.5 s later, sent 0.7 s after a keypad movement ended
 - With the second test, this suggests commands are only acted on shortly after
   activity. Not yet confirmed.
 
+### Wake test (2026-11-30)
+
+Desk idle for 30 s, then up frames every 100 ms for 2 s, then three stops.
+
+- The idle desk sent no frames at all after subscribing.
+- **Bluetooth alone wakes the desk.** First frame 0.4 s after the first up, status
+  `42` after 0.6 s. No keypad press and no start frame.
+- Moved from 84 to 89 cm.
+- Last up at 66672 ms, first stop at 66774 ms, status `40` at 67344 ms: about
+  0.6 s and 2 cm of further travel after the stop.
+
 ## Open questions
 
-1. Can Bluetooth alone wake an idle desk and move it? Do repeated frames (as the
-   app sends, every 100 ms) do it?
-2. How long after activity does the desk keep accepting a single command?
-3. Which error flags occur on this desk, and how are they cleared?
-4. Does a move-to-height command stop at the target by itself, and what happens
-   if its frames stop part way?
+1. Does a stop frame alone wake the desk so it reports height without moving?
+2. Does a move-to-height command stop at the target by itself, how accurately,
+   and what happens if its frames stop part way?
+3. Does down behave like up? (Not yet sent.)
+4. Which error flags occur on this desk, and how are they cleared?
 5. Can the phone app and the Mac connect at the same time, or must the phone app
    be closed?
 6. What do the other protocol 1 status bits and the third byte mean?
