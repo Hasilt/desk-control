@@ -11,6 +11,9 @@ private let nudgeService = CBUUID(string: "6E400001-B5A3-F393-E0A9-E50E24DCCA9E"
 private let nudgeWrite = CBUUID(string: "6E400002-B5A3-F393-E0A9-E50E24DCCA9E")
 private let nudgeNotify = CBUUID(string: "6E400003-B5A3-F393-E0A9-E50E24DCCA9E")
 
+/// Time between the single "up" frame and the first "stop" frame.
+private let stopDelay: TimeInterval = 2.5
+
 /// The one movement test: sends a single "up" frame, then stops the desk.
 final class Nudge: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     static func run(filter: String) -> Never {
@@ -256,7 +259,7 @@ final class Nudge: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     private func beginPrompt() {
         // Discard anything typed before the prompt, so only a new Enter counts.
         tcflush(STDIN_FILENO, TCIFLUSH)
-        log("Clear the area and stand at the keypad. Press Enter to send ONE up command, Ctrl-C to abort.")
+        log("Clear the area and stand at the keypad. Press Enter to send ONE up command (stop follows after \(stopDelay) s), Ctrl-C to abort.")
         DispatchQueue.main.asyncAfter(deadline: .now() + 60) { [weak self] in
             guard let self, !self.promptResolved, !self.finished else { return }
             self.promptResolved = true
@@ -294,9 +297,8 @@ final class Nudge: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
         guard !upSent, let height = latestHeight else { return }
         upSent = true
         startingHeight = height
-        log("Sending up.")
         write(upFrame)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in
+        DispatchQueue.main.asyncAfter(deadline: .now() + stopDelay) { [weak self] in
             self?.sendStops(count: 3) { [weak self] in
                 self?.scheduleReport()
             }
@@ -356,6 +358,7 @@ final class Nudge: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
             return
         }
         peripheral.writeValue(frame, for: characteristic, type: .withoutResponse)
+        log("+\(elapsedMilliseconds(Date())) ms  sent \(frame == upFrame ? "up" : "stop")")
     }
 
     /// Three stop frames 100 ms apart, then at least 200 ms for the last one to leave.

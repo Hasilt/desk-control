@@ -1,7 +1,7 @@
 # Nudge test: task spec
 
 Add `deskprobe nudge <name-substring>`: the first command that moves the desk.
-It sends one "up" frame, waits 1 second, sends "stop" three times, and logs what
+It sends one "up" frame, waits 2.5 seconds, sends "stop" three times, and logs what
 the desk reports. Protocol facts are in `docs/protocol.md`.
 
 ## Files
@@ -41,13 +41,13 @@ never move-to-height). `writeValue` appears in exactly one place, using
    frames arrived.
 6. Ready means a writable characteristic and a latest status of `0x40`; wait for
    that. Then print:
-   `Clear the area and stand at the keypad. Press Enter to send ONE up command, Ctrl-C to abort.`
+   `Clear the area and stand at the keypad. Press Enter to send ONE up command (stop follows after 2.5 s), Ctrl-C to abort.`
    Read the line off the main thread so Bluetooth keeps running. End of input, or
    no Enter within 60 s, exits 1 without writing.
 7. After Enter, require that the latest valid frame is under 1 s old and still
    `0x40`, otherwise exit 1 without writing.
-8. Send `up` once. 1.0 s later send `stop` three times, 100 ms apart. Never send
-   `up` a second time.
+8. Send `up` once. 2.5 s later (raised from 1.0 s for the second test) send `stop` three times, 100 ms apart. Never send
+   `up` a second time. Log the time of every write.
 9. Log for 3 more seconds. Then print a summary: starting height, final height,
    statuses seen after `up`, number of frames and mean interval between frames,
    and when `0x42` first appeared and `0x40` returned (or "not seen"). Cancel the
