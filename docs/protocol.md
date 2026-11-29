@@ -2,8 +2,7 @@
 
 Findings from the Stand Up Please APK, version 0.23 (`com.timotion.standuppls`),
 decompiled with jadx 1.5.7. This document describes two protocols the app
-supports. Which one this desk uses is not yet known; the read-only scanner in
-Task 3 is the next check.
+supports. This desk uses protocol 1 (see "Observed on the desk").
 
 File references are relative to `research/decompiled/sources/`.
 
@@ -282,19 +281,35 @@ multi-byte values.
   explicit bond request, so bonding is probably not required, but this is
   inferred rather than confirmed.
 
+## Observed on the desk
+
+From `deskprobe scan` and `deskprobe inspect` on 2026-11-30, with the desk moved
+from its keypad and no characteristic writes sent. These override anything
+inferred above.
+
+- Advertised name: `stand UP- XXXX`. No service UUIDs in the advertisement.
+- Service `6E400001`: `6E400003` is notify only (no read); `6E400002` is write
+  and write-without-response.
+- **Protocol 1.** Every frame is `99 status 01 heightCm checksum`.
+- Height frames arrive after subscribing, with no start frame, and continue while
+  the desk is idle.
+- Status `40` = stopped, `41` = moving down, `42` = moving up (matched against
+  the direction of height change). The app's start frame was not needed.
+- Heights seen: `47` to `4F` (71 to 79 cm), in 1 cm steps. Status shows movement
+  before the height value changes.
+- The third byte was always `01`; its meaning is unknown.
+- All observed checksums are consistent with the 7-bit rule. They do not tell it
+  apart from an 8-bit sum, because no observed sum had bit 7 set.
+
 ## Open questions
 
-1. Which protocol and protocol version does this desk use? (`docs/protocol.md`
-   describes both; the scanner must read the first reply.)
+1. Does the desk accept the protocol 1 command frames without the start frame?
 2. Does the desk keep moving when command frames stop, or does it stop on its
    own? Is an explicit stop frame required after a single move frame?
 3. Which error flags occur on this desk, and how are they cleared? What is the
    minimum safe interval between writes? (The app uses 100 ms.)
-4. Is the `DD 01 00 00 00 00 00 00` start frame required, and what does it mean?
-5. What is the desk's advertised name, and which dongle model is fitted?
-6. Do the discovered characteristics have exactly the assumed read/write/notify
-   properties?
-7. Can the phone app and the Mac connect at the same time, or must the phone app
+4. How often do height frames arrive? (Needed for the stall threshold.)
+5. Does a move-to-height command stop at the target by itself?
+6. Can the phone app and the Mac connect at the same time, or must the phone app
    be closed?
-8. What do protocol 1's status and flag bytes mean exactly?
-9. Does the desk report height spontaneously, or only in reply to a command?
+7. What do the other protocol 1 status bits and the third byte mean?
