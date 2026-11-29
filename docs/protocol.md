@@ -65,11 +65,14 @@ File references are relative to `research/decompiled/sources/`.
 
    (`com/timotion/standuppls/view/receiver/GattUpdateReceiver.java:126-162`;
    `com/timotion/standuppls/Config.java:58-66`)
-6. **Confirmed in code:** the write path refuses to send while a command is
-   already outstanding. A newly received frame sets a lock; only certain frames
-   clear it (a protocol-2 status-2 frame, or specific memory responses). This is
-   a one-command-at-a-time flow control, not a payload-level handshake.
-   (`com/timotion/standuppls/service/BleService.java:120-152,254-268`)
+6. **Confirmed in code:** the app blocks all writes after the desk reports
+   certain error states (for protocol 2 these include collision, touch,
+   overheating and motor over-current flags in a status-1 frame). The block is
+   cleared by a protocol-2 status-2 frame, or by a protocol-1 reply whose two
+   lowest status bits are clear. It is an error lock, not per-command flow
+   control. Despite its name, `isResetRequired` returns false in the cases that
+   set the lock.
+   (`com/timotion/standuppls/service/BleService.java:120-142,254-263,311-346`)
 
 **Unknown:** whether the start frame is required before the desk will answer, or
 whether it merely wakes the dongle. It is sent unconditionally by the app.
@@ -157,17 +160,22 @@ multi-byte values.
   | 3 | parameter; height in centimetres for command `04` |
   | 4 | checksum |
 
-- **Confirmed in code:** checksum is the 8-bit sum of bytes 0 through 3
-  (`& 0xFF`). (`com/timotion/standuppls/protocol1/Util.java:9-11`)
+- **Confirmed in code:** checksum is the sum of bytes 0 through 3, masked to
+  7 bits (`& 0x7F`; the code uses `WorkQueueKt.MASK`, which is 127).
+  (`com/timotion/standuppls/protocol1/Util.java:9-11`;
+  `kotlinx/coroutines/scheduling/WorkQueueKt.java:11`)
+
+  Worked example, stop: `0xD9 + 0xFF + 0x00 + 0x00 = 0x1D8`, and
+  `0x1D8 & 0x7F = 0x58`.
 
   Exact frames with no parameter:
 
   | Action | Bytes |
   |---|---|
-  | Stop | `D9 FF 00 00 D8` |
-  | Move up | `D9 FF 01 00 D9` |
-  | Move down | `D9 FF 02 00 DA` |
-  | Reset | `D9 FF 03 00 DB` |
+  | Stop | `D9 FF 00 00 58` |
+  | Move up | `D9 FF 01 00 59` |
+  | Move down | `D9 FF 02 00 5A` |
+  | Reset | `D9 FF 03 00 5B` |
 
 - **Confirmed in code:** protocol 1's two memory buttons use the same command
   `04` and the same target-height encoding (`height / 10`). Nothing in the frame
@@ -203,8 +211,8 @@ multi-byte values.
   its commands: sum of bytes 2 through the byte before the checksum, masked to
   7 bits. (`com/timotion/standuppls/protocol2/Util.java:8-18`)
 - **Confirmed in code:** protocol 1 reply layout is
-  `99 status flags heightCm checksum`, with the checksum equal to the 8-bit sum
-  of bytes 0-3. (`com/timotion/standuppls/protocol1/Util.java:13-31`;
+  `99 status flags heightCm checksum`, with the checksum equal to the sum of
+  bytes 0-3 masked to 7 bits. (`com/timotion/standuppls/protocol1/Util.java:13-31`;
   `com/timotion/standuppls/view/OperatingActivity.java:768`)
 - **Unknown:** the exact meaning of protocol 1's status and flag bytes. The app
   checks for `0x41` and `0x42` as "motor moving" and treats `0x40` as stopped,
@@ -280,8 +288,8 @@ multi-byte values.
    describes both; the scanner must read the first reply.)
 2. Does the desk keep moving when command frames stop, or does it stop on its
    own? Is an explicit stop frame required after a single move frame?
-3. Must every command wait for a reply before the next write, as the app's
-   `isLockSendCommand` logic implies? What is the minimum safe interval?
+3. Which error flags occur on this desk, and how are they cleared? What is the
+   minimum safe interval between writes? (The app uses 100 ms.)
 4. Is the `DD 01 00 00 00 00 00 00` start frame required, and what does it mean?
 5. What is the desk's advertised name, and which dongle model is fitted?
 6. Do the discovered characteristics have exactly the assumed read/write/notify
