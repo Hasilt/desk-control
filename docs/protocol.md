@@ -298,6 +298,9 @@ inferred above.
 - Heights seen: `47` to `4F` (71 to 79 cm), in 1 cm steps. Status shows movement
   before the height value changes.
 - The third byte was always `01`; its meaning is unknown.
+- A keypad memory key was also pressed during the capture. Only statuses `40`,
+  `41` and `42` appeared, so no separate status for a memory move was seen. The
+  capture has no timestamps or key log, so its frames are not identified.
 - All observed checksums are consistent with the 7-bit rule. They do not tell it
   apart from an 8-bit sum, because no observed sum had bit 7 set.
 
