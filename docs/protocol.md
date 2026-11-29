@@ -332,14 +332,26 @@ Same single up frame, first stop 2.5 s later.
   frames continuing does not show that commands are accepted.
 - Self-stop behaviour remains untested.
 
+### Third movement test (2026-11-30)
+
+Same single up frame, stop 2.5 s later, sent 0.7 s after a keypad movement ended.
+
+- Up sent at 13958 ms, status `42` from 14110 ms, `40` at 15311 ms, height 81 to
+  84 cm. The first stop was not sent until 16576 ms.
+- **The desk stops by itself** about 1.35 s after a single up frame (about 1.2 s
+  of reported movement). It does not need a stop frame to end a single move.
+- Observed once for this timing, upward only. Move-to-height is untested.
+- With the second test, this suggests commands are only acted on shortly after
+  activity. Not yet confirmed.
+
 ## Open questions
 
-1. Does the desk keep moving after one command until a stop arrives, or stop by
-   itself?
-2. What wakes an idle desk from Bluetooth (the app's start frame, a stop frame)?
-   How long until it goes quiet again?
+1. Can Bluetooth alone wake an idle desk and move it? Do repeated frames (as the
+   app sends, every 100 ms) do it?
+2. How long after activity does the desk keep accepting a single command?
 3. Which error flags occur on this desk, and how are they cleared?
-4. Does a move-to-height command stop at the target by itself?
+4. Does a move-to-height command stop at the target by itself, and what happens
+   if its frames stop part way?
 5. Can the phone app and the Mac connect at the same time, or must the phone app
    be closed?
 6. What do the other protocol 1 status bits and the third byte mean?
