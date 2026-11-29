@@ -5,6 +5,6 @@
     <key>CFBundleIdentifier</key>
     <string>local.deskprobe</string>
     <key>NSBluetoothAlwaysUsageDescription</key>
-    <string>Reads information from your standing desk.</string>
+    <string>Reads from and controls your standing desk.</string>
 </dict>
 </plist>

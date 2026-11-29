@@ -8,7 +8,7 @@ func log(_ message: String) {
     fflush(stdout)
 }
 
-/// Read-only by design: this tool never writes to a characteristic.
+/// Probe never writes to a characteristic.
 final class Probe: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     private var central: CBCentralManager!
     private var target: CBPeripheral?
@@ -101,6 +101,9 @@ final class Probe: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
 }
 
 let args = Array(CommandLine.arguments.dropFirst())
+if args.count == 2, args[0] == "nudge", !args[1].isEmpty {
+    Nudge.run(filter: args[1])
+}
 let probe: Probe
 let seconds: Double
 if args == ["scan"] {
@@ -110,7 +113,7 @@ if args == ["scan"] {
     probe = Probe(filter: args[1])
     seconds = 60
 } else {
-    log("Usage: deskprobe scan | deskprobe inspect <name-substring>")
+    log("Usage: deskprobe scan | deskprobe inspect <name-substring> | deskprobe nudge <name-substring>")
     exit(2)
 }
 DispatchQueue.main.asyncAfter(deadline: .now() + seconds) { exit(0) }

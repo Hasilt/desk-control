@@ -1,0 +1,380 @@
+import CoreBluetooth
+import Darwin
+import Foundation
+
+// The only bytes this tool may ever write: one protocol 1 "up" frame, and the
+// protocol 1 "stop" frame. Defined once; no other frame may ever be sent.
+private let upFrame = Data([0xD9, 0xFF, 0x01, 0x00, 0x59])
+private let stopFrame = Data([0xD9, 0xFF, 0x00, 0x00, 0x58])
+
+private let nudgeService = CBUUID(string: "6E400001-B5A3-F393-E0A9-E50E24DCCA9E")
+private let nudgeWrite = CBUUID(string: "6E400002-B5A3-F393-E0A9-E50E24DCCA9E")
+private let nudgeNotify = CBUUID(string: "6E400003-B5A3-F393-E0A9-E50E24DCCA9E")
+
+/// The one movement test: sends a single "up" frame, then stops the desk.
+final class Nudge: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
+    static func run(filter: String) -> Never {
+        // Step 1: refuse non-interactive input before any Bluetooth object exists.
+        guard isatty(STDIN_FILENO) != 0 else {
+            log("deskprobe nudge must be run in an interactive terminal.")
+            exit(2)
+        }
+        let nudge = Nudge(filter: filter)
+        withExtendedLifetime(nudge) { RunLoop.main.run() }
+        exit(1)
+    }
+
+    private let filter: String
+    private let start = Date()
+    private var central: CBCentralManager!
+
+    private var target: CBPeripheral?
+    private var writeCharacteristic: CBCharacteristic?
+    private var notifyCharacteristic: CBCharacteristic?
+    private var signalSources: [DispatchSourceSignal] = []
+
+    private var didBecomeReady = false
+    private var prompting = false
+    private var promptResolved = false
+    private var upSent = false
+    private var concluding = false
+    private var finished = false
+
+    private var firstFrameTime: Date?
+    private var lastFrameTime: Date?
+    private var frameCount = 0
+    private var previousStatus: UInt8?
+    private var previousHeight: UInt8?
+    private var latestStatus: UInt8?
+    private var latestHeight: UInt8?
+    private var latestFrameTime: Date?
+
+    private var startingHeight: UInt8?
+    private var statusesAfterUp: [UInt8] = []
+    private var firstUpMovingTime: Date?
+    private var stoppedAfterUpTime: Date?
+
+    private init(filter: String) {
+        self.filter = filter.lowercased()
+        super.init()
+        installSignalHandlers()
+        central = CBCentralManager(delegate: self, queue: nil)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 15) { [weak self] in
+            guard let self, !self.didBecomeReady, !self.finished else { return }
+            log("No valid frame and writable characteristic within 15 seconds. Nothing sent.")
+            self.finish(1)
+        }
+    }
+
+    // MARK: - Signal safety
+
+    private func installSignalHandlers() {
+        for sig in [SIGINT, SIGTERM, SIGHUP] {
+            signal(sig, SIG_IGN)
+            let source = DispatchSource.makeSignalSource(signal: sig, queue: .main)
+            source.setEventHandler { [weak self] in
+                if let self, self.upSent, !self.finished {
+                    self.sendStopBurst()
+                }
+                exit(130)
+            }
+            source.resume()
+            signalSources.append(source)
+        }
+    }
+
+    // MARK: - Central
+
+    func centralManagerDidUpdateState(_ central: CBCentralManager) {
+        if upSent, central.state != .poweredOn {
+            log("LINK LOST. If the desk is moving, stop it at the keypad.")
+            exit(1)
+        }
+        switch central.state {
+        case .poweredOn:
+            log("Scanning...")
+            central.scanForPeripherals(withServices: nil)
+        case .unauthorized:
+            log("Bluetooth permission denied. Allow your terminal app in System Settings > Privacy & Security > Bluetooth.")
+            exit(1)
+        case .poweredOff:
+            log("Bluetooth is off.")
+            exit(1)
+        case .unsupported:
+            log("Bluetooth LE is not supported.")
+            exit(1)
+        default:
+            break
+        }
+    }
+
+    func centralManager(_ central: CBCentralManager, didDiscover peripheral: CBPeripheral,
+                        advertisementData: [String: Any], rssi RSSI: NSNumber) {
+        let name = advertisementData[CBAdvertisementDataLocalNameKey] as? String ?? peripheral.name ?? ""
+        guard target == nil, name.lowercased().contains(filter) else { return }
+        target = peripheral
+        central.stopScan()
+        log("Connecting to \(name)...")
+        central.connect(peripheral)
+    }
+
+    func centralManager(_ central: CBCentralManager, didConnect peripheral: CBPeripheral) {
+        peripheral.delegate = self
+        peripheral.discoverServices([nudgeService])
+    }
+
+    func centralManager(_ central: CBCentralManager, didFailToConnect peripheral: CBPeripheral, error: Error?) {
+        log("Connection failed: \(error?.localizedDescription ?? "unknown error")")
+        finish(1)
+    }
+
+    func centralManager(_ central: CBCentralManager, didDisconnectPeripheral peripheral: CBPeripheral, error: Error?) {
+        guard !concluding, !finished else { return }
+        if upSent {
+            // The link is gone, so no stop frame can reach the desk.
+            log("LINK LOST. If the desk is moving, stop it at the keypad.")
+            exit(1)
+        }
+        log("Disconnected: \(error?.localizedDescription ?? "no error")")
+        exit(1)
+    }
+
+    // MARK: - Peripheral
+
+    func peripheral(_ peripheral: CBPeripheral, didDiscoverServices error: Error?) {
+        if let error {
+            log("Service discovery failed: \(error.localizedDescription)")
+            finish(1)
+            return
+        }
+        guard let service = peripheral.services?.first(where: { $0.uuid == nudgeService }) else {
+            log("Service \(nudgeService.uuidString) not found.")
+            finish(1)
+            return
+        }
+        peripheral.discoverCharacteristics([nudgeWrite, nudgeNotify], for: service)
+    }
+
+    func peripheral(_ peripheral: CBPeripheral, didDiscoverCharacteristicsFor service: CBService, error: Error?) {
+        if let error {
+            log("Characteristic discovery failed: \(error.localizedDescription)")
+            finish(1)
+            return
+        }
+        for characteristic in service.characteristics ?? [] {
+            if characteristic.uuid == nudgeWrite {
+                writeCharacteristic = characteristic
+            } else if characteristic.uuid == nudgeNotify {
+                notifyCharacteristic = characteristic
+                peripheral.setNotifyValue(true, for: characteristic)
+            }
+        }
+        guard writeCharacteristic != nil, notifyCharacteristic != nil else {
+            log("Write or notify characteristic not found.")
+            finish(1)
+            return
+        }
+        checkReady()
+    }
+
+    func peripheral(_ peripheral: CBPeripheral, didUpdateValueFor characteristic: CBCharacteristic, error: Error?) {
+        guard error == nil, characteristic.uuid == nudgeNotify, let value = characteristic.value else { return }
+        handleFrame([UInt8](value))
+    }
+
+    // MARK: - Frames
+
+    private func handleFrame(_ bytes: [UInt8]) {
+        guard bytes.count == 5, bytes[0] == 0x99 else { return }
+        let sum = bytes[0] &+ bytes[1] &+ bytes[2] &+ bytes[3]
+        guard (sum & 0x7F) == bytes[4] else { return }
+
+        let now = Date()
+        let status = bytes[1]
+        let height = bytes[3]
+
+        frameCount += 1
+        if firstFrameTime == nil { firstFrameTime = now }
+        lastFrameTime = now
+        latestStatus = status
+        latestHeight = height
+        latestFrameTime = now
+
+        if upSent {
+            if !statusesAfterUp.contains(status) { statusesAfterUp.append(status) }
+            if status == 0x42, firstUpMovingTime == nil { firstUpMovingTime = now }
+            if status == 0x40, firstUpMovingTime != nil, stoppedAfterUpTime == nil { stoppedAfterUpTime = now }
+        }
+
+        let changed = status != previousStatus || height != previousHeight
+        previousStatus = status
+        previousHeight = height
+
+        if prompting || changed {
+            logFrame(status: status, height: height, at: now)
+        }
+
+        checkReady()
+    }
+
+    private func logFrame(status: UInt8, height: UInt8, at date: Date) {
+        log("+\(elapsedMilliseconds(date)) ms  status=\(statusText(status)) height=\(height) cm")
+    }
+
+    private func statusText(_ status: UInt8) -> String {
+        String(format: "%02x", status)
+    }
+
+    private func elapsedMilliseconds(_ date: Date) -> Int {
+        Int(date.timeIntervalSince(start) * 1000)
+    }
+
+    // MARK: - Prompt
+
+    private func checkReady() {
+        guard !didBecomeReady, !finished, writeCharacteristic != nil, latestFrameTime != nil else { return }
+        didBecomeReady = true
+        guard let status = latestStatus else { return }
+        guard status == 0x40 else {
+            log("Desk is not stopped (status=\(statusText(status))). Nothing sent.")
+            finish(1)
+            return
+        }
+        beginPrompt()
+    }
+
+    private func beginPrompt() {
+        prompting = true
+        log("Clear the area and stand at the keypad. Press Enter to send ONE up command, Ctrl-C to abort.")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 60) { [weak self] in
+            guard let self, !self.promptResolved, !self.finished else { return }
+            self.promptResolved = true
+            log("No Enter within 60 seconds. Nothing sent.")
+            self.finish(1)
+        }
+        Thread.detachNewThread { [weak self] in
+            let line = readLine()
+            DispatchQueue.main.async {
+                guard let self, !self.promptResolved, !self.finished else { return }
+                self.promptResolved = true
+                self.handleEnter(line)
+            }
+        }
+    }
+
+    private func handleEnter(_ line: String?) {
+        guard line != nil else {
+            log("End of input. Nothing sent.")
+            finish(1)
+            return
+        }
+        let fresh = latestFrameTime.map { Date().timeIntervalSince($0) < 1.0 } ?? false
+        guard fresh, latestStatus == 0x40 else {
+            log("No fresh stopped frame. Nothing sent.")
+            finish(1)
+            return
+        }
+        sendUp()
+    }
+
+    // MARK: - Movement
+
+    private func sendUp() {
+        guard !upSent, let height = latestHeight else { return }
+        upSent = true
+        startingHeight = height
+        log("Sending up.")
+        write(upFrame)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in
+            self?.sendStops(count: 3) { [weak self] in
+                self?.scheduleReport()
+            }
+        }
+    }
+
+    private func sendStops(count: Int, completion: @escaping () -> Void) {
+        guard count > 0 else {
+            completion()
+            return
+        }
+        write(stopFrame)
+        guard count > 1 else {
+            completion()
+            return
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in
+            self?.sendStops(count: count - 1, completion: completion)
+        }
+    }
+
+    private func scheduleReport() {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3.0) { [weak self] in
+            self?.printSummaryAndExit()
+        }
+    }
+
+    private func printSummaryAndExit() {
+        guard !finished else { return }
+
+        let meanInterval: String
+        if let first = firstFrameTime, let last = lastFrameTime, frameCount > 1 {
+            meanInterval = "\(Int(last.timeIntervalSince(first) * 1000) / (frameCount - 1)) ms"
+        } else {
+            meanInterval = "n/a"
+        }
+        let statuses = statusesAfterUp.isEmpty
+            ? "none"
+            : statusesAfterUp.map { statusText($0) }.joined(separator: ", ")
+
+        log("")
+        log("Summary:")
+        log("  starting height: \(startingHeight.map { "\($0) cm" } ?? "unknown")")
+        log("  final height: \(latestHeight.map { "\($0) cm" } ?? "unknown")")
+        log("  statuses after up: \(statuses)")
+        log("  frames: \(frameCount), mean interval: \(meanInterval)")
+        log("  up (42) first seen: \(firstUpMovingTime.map { "+\(elapsedMilliseconds($0)) ms" } ?? "not seen")")
+        log("  stopped (40) again: \(stoppedAfterUpTime.map { "+\(elapsedMilliseconds($0)) ms" } ?? "not seen")")
+
+        concluding = true
+        finish(0)
+    }
+
+    private func write(_ frame: Data) {
+        guard let peripheral = target, let characteristic = writeCharacteristic else {
+            log("No writable characteristic; nothing sent.")
+            return
+        }
+        peripheral.writeValue(frame, for: characteristic, type: .withoutResponse)
+    }
+
+    /// Three stop frames 100 ms apart, then at least 200 ms for the last one to leave.
+    private func sendStopBurst() {
+        for index in 0..<3 {
+            if index > 0 { pump(for: 0.1) }
+            write(stopFrame)
+        }
+        pump(for: 0.25)
+    }
+
+    /// Keep the run loop alive for a fixed interval so queued writes can flush.
+    private func pump(for interval: TimeInterval) {
+        let deadline = Date().addingTimeInterval(interval)
+        while Date() < deadline {
+            RunLoop.main.run(until: min(deadline, Date().addingTimeInterval(0.01)))
+        }
+    }
+
+    // MARK: - Exit
+
+    private func finish(_ code: Int32) {
+        guard !finished else { return }
+        finished = true
+        if upSent {
+            sendStopBurst()
+        }
+        if concluding, let peripheral = target {
+            central.cancelPeripheralConnection(peripheral)
+        }
+        exit(code)
+    }
+}
