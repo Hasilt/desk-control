@@ -83,3 +83,42 @@ Checks whether Bluetooth alone can wake an idle desk. Same bytes and safety rule
 - Send `up` every 100 ms, at most 20 times and for under 2 s, then `stop` three
   times. Any status other than `0x40` or `0x42` ends the test through the stop
   frames.
+
+## Go-to test (`deskprobe goto <name-substring>`)
+
+Checks whether stop alone wakes the desk, and how the move-to-height command
+behaves. First downward movement. Add it as a third `Nudge.Mode`; do not change
+how `nudge` and `wake` behave.
+
+Allowed frames: `up` (existing modes only), `stop`, and in this mode only
+move-to-height `D9 FF 04 <cm> <(0xD9 + 0xFF + 0x04 + cm) & 0x7F>`, built by one
+function. `writeValue` still appears exactly once.
+
+1. Same interactive-terminal check. Ready means subscribed with a writable
+   characteristic. Wait 30 s, report the age of the last reading, flush typed
+   input, prompt:
+   `Check UNDER the desk and stand at the keypad. Press Enter to send stop, then move 5 cm DOWN, Ctrl-C to abort.`
+2. On Enter send `stop` three times, 100 ms apart. Then wait 2 s. Print whether
+   a reading arrived after the first of these stops and how long it took.
+3. Require a reading under 1 s old with status `0x40` and height from 65 to 120 cm
+   inclusive, otherwise exit 1 without sending a move. Target is that height
+   minus 5.
+4. Send move-to-height for the target every 100 ms. Stop sending after 80 sends or
+   8 s, whichever comes first.
+5. End the move early, sending `stop` three times, if any of these happens:
+   - status is not `0x40` or `0x41` (includes moving up)
+   - height is above start + 1
+   - height is below target - 2
+   - after `0x41` has been seen, no valid reading for 0.5 s (check on each send tick)
+   - `0x41` not seen within 3 s of the first move frame
+6. Success: after `0x41` has been seen, 10 consecutive readings with `0x40` while
+   move frames are still being sent. The desk stopped by itself. Then send `stop`
+   three times.
+7. Log every reading and write from the first stop onward. Log 3 s more, then
+   print: whether stop alone woke the desk, start, target, final height, error
+   (final - target), the reason the move ended (reached, which abort rule, or
+   limit), and time from first move frame to `0x41` and to the final `0x40`.
+8. All existing Safety rules apply to any movement frame: signals and every exit
+   after a move frame go through the stop frames; a lost link prints LINK LOST.
+   The existing `upSent` flag (rename to `moveSent`) covers move frames. A signal
+   during step 2 may exit without further writes.
