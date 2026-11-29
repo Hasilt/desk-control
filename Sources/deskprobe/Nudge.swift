@@ -34,7 +34,6 @@ final class Nudge: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     private var signalSources: [DispatchSourceSignal] = []
 
     private var didBecomeReady = false
-    private var prompting = false
     private var promptResolved = false
     private var upSent = false
     private var concluding = false
@@ -210,7 +209,7 @@ final class Nudge: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
         previousStatus = status
         previousHeight = height
 
-        if prompting || changed {
+        if upSent || changed {
             logFrame(status: status, height: height, at: now)
         }
 
@@ -244,7 +243,8 @@ final class Nudge: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     }
 
     private func beginPrompt() {
-        prompting = true
+        // Discard anything typed before the prompt, so only a new Enter counts.
+        tcflush(STDIN_FILENO, TCIFLUSH)
         log("Clear the area and stand at the keypad. Press Enter to send ONE up command, Ctrl-C to abort.")
         DispatchQueue.main.asyncAfter(deadline: .now() + 60) { [weak self] in
             guard let self, !self.promptResolved, !self.finished else { return }
