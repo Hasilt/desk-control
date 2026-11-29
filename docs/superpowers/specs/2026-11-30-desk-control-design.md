@@ -26,7 +26,8 @@ these later.
    service and characteristic UUIDs, any handshake, command bytes, height format,
    and whether one command moves the desk until stopped or must be repeated.
 3. Confirm with a small Swift command-line scanner: connect, read the height,
-   nudge the desk up and down with the user watching.
+   nudge the desk up and down with the user watching. Before the first nudge, the
+   user is at the desk's keypad and knows how to stop it there.
 
 If the code cannot be read (for example, heavy obfuscation), capture the phone's
 Bluetooth traffic while pressing buttons and decode that.
