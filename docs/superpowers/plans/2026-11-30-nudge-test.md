@@ -36,9 +36,11 @@ never move-to-height). `writeValue` appears in exactly one place, using
 4. Log each change of status or height, and the time of every valid frame, as
    `+<milliseconds since start> ms  status=.. height=.. cm`. Before the prompt,
    log changes only.
-5. If no valid frame and writable characteristic within 15 s of launch, exit 1
-   without writing.
-6. When ready, require status `0x40`, otherwise exit 1 without writing. Print:
+5. If not ready within 30 s of launch, exit 1 without writing and report whether
+   it connected, found the write characteristic, subscribed, and how many valid
+   frames arrived.
+6. Ready means a writable characteristic and a latest status of `0x40`; wait for
+   that. Then print:
    `Clear the area and stand at the keypad. Press Enter to send ONE up command, Ctrl-C to abort.`
    Read the line off the main thread so Bluetooth keeps running. End of input, or
    no Enter within 60 s, exits 1 without writing.

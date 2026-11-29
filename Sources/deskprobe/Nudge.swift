@@ -58,9 +58,13 @@ final class Nudge: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
         super.init()
         installSignalHandlers()
         central = CBCentralManager(delegate: self, queue: nil)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 15) { [weak self] in
+        DispatchQueue.main.asyncAfter(deadline: .now() + 30) { [weak self] in
             guard let self, !self.didBecomeReady, !self.finished else { return }
-            log("No valid frame and writable characteristic within 15 seconds. Nothing sent.")
+            log("Not ready within 30 seconds. Nothing sent.")
+            log("  connected: \(self.target?.state == .connected)")
+            log("  write characteristic found: \(self.writeCharacteristic != nil)")
+            log("  subscribed: \(self.notifyCharacteristic?.isNotifying == true)")
+            log("  valid frames: \(self.frameCount)")
             self.finish(1)
         }
     }
@@ -118,6 +122,7 @@ final class Nudge: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     }
 
     func centralManager(_ central: CBCentralManager, didConnect peripheral: CBPeripheral) {
+        log("Connected.")
         peripheral.delegate = self
         peripheral.discoverServices([nudgeService])
     }
@@ -176,6 +181,16 @@ final class Nudge: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
         checkReady()
     }
 
+    func peripheral(_ peripheral: CBPeripheral, didUpdateNotificationStateFor characteristic: CBCharacteristic,
+                    error: Error?) {
+        if let error {
+            log("Subscribe failed: \(error.localizedDescription)")
+            finish(1)
+            return
+        }
+        log("Subscribed. If no reading appears, tap down once on the keypad to wake the desk.")
+    }
+
     func peripheral(_ peripheral: CBPeripheral, didUpdateValueFor characteristic: CBCharacteristic, error: Error?) {
         guard error == nil, characteristic.uuid == nudgeNotify, let value = characteristic.value else { return }
         handleFrame([UInt8](value))
@@ -232,13 +247,9 @@ final class Nudge: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
 
     private func checkReady() {
         guard !didBecomeReady, !finished, writeCharacteristic != nil, latestFrameTime != nil else { return }
+        // Wait for the desk to be stopped; the 30 s timeout covers a desk that never is.
+        guard latestStatus == 0x40 else { return }
         didBecomeReady = true
-        guard let status = latestStatus else { return }
-        guard status == 0x40 else {
-            log("Desk is not stopped (status=\(statusText(status))). Nothing sent.")
-            finish(1)
-            return
-        }
         beginPrompt()
     }
 
