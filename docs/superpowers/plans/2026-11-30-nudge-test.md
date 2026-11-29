@@ -72,3 +72,14 @@ never move-to-height). `writeValue` appears in exactly one place, using
   confirming by reading the code that step 1 precedes any Bluetooth object.
 - Edit files only inside this project. No brew, no installs, no killing processes.
 - Commit as `feat: add single nudge movement test`, no attribution lines.
+
+## Wake test (`deskprobe wake <name-substring>`)
+
+Checks whether Bluetooth alone can wake an idle desk. Same bytes and safety rules.
+
+- Ready means subscribed with a writable characteristic; no reading is needed.
+- Wait 30 s with the keypad untouched, report the age of the last reading, prompt.
+- If a reading under 1 s old is not `0x40`, send nothing.
+- Send `up` every 100 ms, at most 20 times and for under 2 s, then `stop` three
+  times. Any status other than `0x40` or `0x42` ends the test through the stop
+  frames.

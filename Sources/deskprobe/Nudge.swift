@@ -14,20 +14,31 @@ private let nudgeNotify = CBUUID(string: "6E400003-B5A3-F393-E0A9-E50E24DCCA9E")
 /// Time between the single "up" frame and the first "stop" frame.
 private let stopDelay: TimeInterval = 2.5
 
-/// The one movement test: sends a single "up" frame, then stops the desk.
+/// Wake test: leave the desk idle, then repeat "up" as the phone app does.
+private let wakeIdle: TimeInterval = 30
+private let wakeRepeatInterval: TimeInterval = 0.1
+private let wakeMaxDuration: TimeInterval = 2.0
+private let wakeMaxSends = 20
+
+/// Movement tests. `.single` sends one "up" frame; `.wake` repeats it for a bounded time.
 final class Nudge: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
-    static func run(filter: String) -> Never {
+    enum Mode { case single, wake }
+
+    static func run(filter: String, mode: Mode = .single) -> Never {
         // Step 1: refuse non-interactive input before any Bluetooth object exists.
         guard isatty(STDIN_FILENO) != 0 else {
-            log("deskprobe nudge must be run in an interactive terminal.")
+            log("deskprobe movement tests must be run in an interactive terminal.")
             exit(2)
         }
-        let nudge = Nudge(filter: filter)
+        let nudge = Nudge(filter: filter, mode: mode)
         withExtendedLifetime(nudge) { RunLoop.main.run() }
         exit(1)
     }
 
     private let filter: String
+    private let mode: Mode
+    private var upStarted: Date?
+    private var upSends = 0
     private let start = Date()
     private var central: CBCentralManager!
 
@@ -56,7 +67,8 @@ final class Nudge: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     private var firstUpMovingTime: Date?
     private var stoppedAfterUpTime: Date?
 
-    private init(filter: String) {
+    private init(filter: String, mode: Mode) {
+        self.mode = mode
         self.filter = filter.lowercased()
         super.init()
         installSignalHandlers()
@@ -191,7 +203,13 @@ final class Nudge: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
             finish(1)
             return
         }
-        log("Subscribed. If no reading appears, tap down once on the keypad to wake the desk.")
+        switch mode {
+        case .single:
+            log("Subscribed. If no reading appears, tap down once on the keypad to wake the desk.")
+        case .wake:
+            log("Subscribed. Do NOT touch the keypad. Waiting \(Int(wakeIdle)) s for the desk to go idle...")
+            checkReady()
+        }
     }
 
     func peripheral(_ peripheral: CBPeripheral, didUpdateValueFor characteristic: CBCharacteristic, error: Error?) {
@@ -218,6 +236,7 @@ final class Nudge: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
         latestFrameTime = now
 
         if upSent {
+            if startingHeight == nil { startingHeight = height }
             if !statusesAfterUp.contains(status) { statusesAfterUp.append(status) }
             if status == 0x42, firstUpMovingTime == nil { firstUpMovingTime = now }
             if status == 0x40, firstUpMovingTime != nil, stoppedAfterUpTime == nil { stoppedAfterUpTime = now }
@@ -229,6 +248,13 @@ final class Nudge: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
 
         if upSent || changed {
             logFrame(status: status, height: height, at: now)
+        }
+
+        // While repeating, anything other than stopped or moving up ends the test.
+        if mode == .wake, upSent, status != 0x40, status != 0x42 {
+            log("Unexpected status \(statusText(status)). Stopping.")
+            finish(1)
+            return
         }
 
         checkReady()
@@ -249,7 +275,20 @@ final class Nudge: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     // MARK: - Prompt
 
     private func checkReady() {
-        guard !didBecomeReady, !finished, writeCharacteristic != nil, latestFrameTime != nil else { return }
+        guard !didBecomeReady, !finished, writeCharacteristic != nil else { return }
+        if mode == .wake {
+            // An idle desk may send nothing, so readiness does not need a reading.
+            guard notifyCharacteristic?.isNotifying == true else { return }
+            didBecomeReady = true
+            DispatchQueue.main.asyncAfter(deadline: .now() + wakeIdle) { [weak self] in
+                guard let self, !self.finished else { return }
+                let age = self.latestFrameTime.map { String(format: "%.1f s ago", Date().timeIntervalSince($0)) }
+                log("Idle wait over. Last reading: \(age ?? "none received").")
+                self.beginPrompt()
+            }
+            return
+        }
+        guard latestFrameTime != nil else { return }
         // Wait for the desk to be stopped; the 30 s timeout covers a desk that never is.
         guard latestStatus == 0x40 else { return }
         didBecomeReady = true
@@ -259,7 +298,12 @@ final class Nudge: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     private func beginPrompt() {
         // Discard anything typed before the prompt, so only a new Enter counts.
         tcflush(STDIN_FILENO, TCIFLUSH)
-        log("Clear the area and stand at the keypad. Press Enter to send ONE up command (stop follows after \(stopDelay) s), Ctrl-C to abort.")
+        switch mode {
+        case .single:
+            log("Clear the area and stand at the keypad. Press Enter to send ONE up command (stop follows after \(stopDelay) s), Ctrl-C to abort.")
+        case .wake:
+            log("Clear 20 cm above the desk and stand at the keypad without touching it. Press Enter to send REPEATED up commands for \(wakeMaxDuration) s, Ctrl-C to abort.")
+        }
         DispatchQueue.main.asyncAfter(deadline: .now() + 60) { [weak self] in
             guard let self, !self.promptResolved, !self.finished else { return }
             self.promptResolved = true
@@ -283,12 +327,49 @@ final class Nudge: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
             return
         }
         let fresh = latestFrameTime.map { Date().timeIntervalSince($0) < 1.0 } ?? false
-        guard fresh, latestStatus == 0x40 else {
-            log("No fresh stopped frame. Nothing sent.")
-            finish(1)
+        switch mode {
+        case .single:
+            guard fresh, latestStatus == 0x40 else {
+                log("No fresh stopped frame. Nothing sent.")
+                finish(1)
+                return
+            }
+            sendUp()
+        case .wake:
+            guard !fresh || latestStatus == 0x40 else {
+                log("Desk is not stopped. Nothing sent.")
+                finish(1)
+                return
+            }
+            startRepeatingUp()
+        }
+    }
+
+    private func startRepeatingUp() {
+        guard !upSent else { return }
+        upSent = true
+        // Only a current reading counts as the starting height.
+        if let time = latestFrameTime, Date().timeIntervalSince(time) < 1.0 {
+            startingHeight = latestHeight
+        }
+        upStarted = Date()
+        repeatUp()
+    }
+
+    /// Bounded by both time and count, so a stalled or resumed process cannot keep sending.
+    private func repeatUp() {
+        guard !finished, let upStarted else { return }
+        guard upSends < wakeMaxSends, Date().timeIntervalSince(upStarted) < wakeMaxDuration else {
+            sendStops(count: 3) { [weak self] in
+                self?.scheduleReport()
+            }
             return
         }
-        sendUp()
+        upSends += 1
+        write(upFrame)
+        DispatchQueue.main.asyncAfter(deadline: .now() + wakeRepeatInterval) { [weak self] in
+            self?.repeatUp()
+        }
     }
 
     // MARK: - Movement
