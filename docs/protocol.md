@@ -304,15 +304,30 @@ inferred above.
 - All observed checksums are consistent with the 7-bit rule. They do not tell it
   apart from an 8-bit sum, because no observed sum had bit 7 set.
 
+### First movement test (2026-11-30)
+
+One up frame `D9 FF 01 00 59`, written without response, then three stop frames
+from 1.0 s later.
+
+- The desk accepted the command with no start frame and moved from 77 to 80 cm.
+- Status `42` appeared at most about 0.2 s after the write and lasted about 1.2 s.
+  `40` returned roughly 0.3 to 0.4 s after the first stop was due (send times were
+  not logged, so these are estimates).
+- This does **not** show whether the desk stopped because of the stop frames or
+  would have stopped by itself.
+- Frames arrived about every 100 ms. Height changed 1 cm every 0.2 to 0.3 s once
+  moving; the first change took about 0.6 s.
+- No frame arrived for the first 10 s after subscribing; they started around a
+  keypad press. This suggests the desk stops reporting when idle.
+
 ## Open questions
 
-1. Does the desk accept the protocol 1 command frames without the start frame?
-2. Does the desk keep moving when command frames stop, or does it stop on its
-   own? Is an explicit stop frame required after a single move frame?
-3. Which error flags occur on this desk, and how are they cleared? What is the
-   minimum safe interval between writes? (The app uses 100 ms.)
-4. How often do height frames arrive? (Needed for the stall threshold.)
-5. Does a move-to-height command stop at the target by itself?
-6. Can the phone app and the Mac connect at the same time, or must the phone app
+1. Does the desk keep moving after one command until a stop arrives, or stop by
+   itself?
+2. What wakes an idle desk from Bluetooth (the app's start frame, a stop frame)?
+   How long until it goes quiet again?
+3. Which error flags occur on this desk, and how are they cleared?
+4. Does a move-to-height command stop at the target by itself?
+5. Can the phone app and the Mac connect at the same time, or must the phone app
    be closed?
-7. What do the other protocol 1 status bits and the third byte mean?
+6. What do the other protocol 1 status bits and the third byte mean?
