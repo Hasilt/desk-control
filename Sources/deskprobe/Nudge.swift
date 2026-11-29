@@ -2,10 +2,17 @@ import CoreBluetooth
 import Darwin
 import Foundation
 
-// The only bytes this tool may ever write: one protocol 1 "up" frame, and the
-// protocol 1 "stop" frame. Defined once; no other frame may ever be sent.
+// The only bytes this tool may ever write: one protocol 1 "up" frame, the
+// protocol 1 "stop" frame, and (go-to mode only) move-to-height built below.
+// Defined once; no other frame may ever be sent.
 private let upFrame = Data([0xD9, 0xFF, 0x01, 0x00, 0x59])
 private let stopFrame = Data([0xD9, 0xFF, 0x00, 0x00, 0x58])
+
+/// The one move-to-height frame builder: `D9 FF 04 <cm> <7-bit checksum>`.
+private func moveToHeightFrame(_ height: UInt8) -> Data {
+    let sum = 0xD9 + 0xFF + 0x04 + Int(height)
+    return Data([0xD9, 0xFF, 0x04, height, UInt8(sum & 0x7F)])
+}
 
 private let nudgeService = CBUUID(string: "6E400001-B5A3-F393-E0A9-E50E24DCCA9E")
 private let nudgeWrite = CBUUID(string: "6E400002-B5A3-F393-E0A9-E50E24DCCA9E")
@@ -20,9 +27,22 @@ private let wakeRepeatInterval: TimeInterval = 0.1
 private let wakeMaxDuration: TimeInterval = 2.0
 private let wakeMaxSends = 20
 
-/// Movement tests. `.single` sends one "up" frame; `.wake` repeats it for a bounded time.
+/// Go-to test: bounded downward move-to-height.
+private let gotoPostStopWait: TimeInterval = 2.0
+private let gotoMoveInterval: TimeInterval = 0.1
+private let gotoMaxSends = 80
+private let gotoMaxDuration: TimeInterval = 8.0
+private let gotoDownTimeout: TimeInterval = 3.0
+private let gotoReadingGap: TimeInterval = 0.5
+private let gotoSuccessStopped = 10
+private let gotoMinHeight: UInt8 = 65
+private let gotoMaxHeight: UInt8 = 120
+private let gotoDrop: UInt8 = 5
+
+/// Movement tests. `.single` sends one "up" frame; `.wake` repeats it for a
+/// bounded time; `.goTo` sends stop, then a bounded downward move-to-height.
 final class Nudge: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
-    enum Mode { case single, wake }
+    enum Mode { case single, wake, goTo }
 
     static func run(filter: String, mode: Mode = .single) -> Never {
         // Step 1: refuse non-interactive input before any Bluetooth object exists.
@@ -49,7 +69,7 @@ final class Nudge: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
 
     private var didBecomeReady = false
     private var promptResolved = false
-    private var upSent = false
+    private var moveSent = false
     private var concluding = false
     private var finished = false
 
@@ -66,6 +86,21 @@ final class Nudge: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     private var statusesAfterUp: [UInt8] = []
     private var firstUpMovingTime: Date?
     private var stoppedAfterUpTime: Date?
+
+    // Go-to mode state.
+    private var gotoLogging = false
+    private var gotoFirstStopTime: Date?
+    private var gotoFirstReadingAfterStop: Date?
+    private var gotoStartHeight: UInt8?
+    private var gotoTarget: UInt8?
+    private var gotoMoveStart: Date?
+    private var gotoMoveSends = 0
+    private var gotoSawDown = false
+    private var gotoDownTime: Date?
+    private var gotoLastStoppedTime: Date?
+    private var gotoStoppedRun = 0
+    private var gotoEnding = false
+    private var gotoEndReason: String?
 
     private init(filter: String, mode: Mode) {
         self.mode = mode
@@ -91,7 +126,7 @@ final class Nudge: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
             signal(sig, SIG_IGN)
             let source = DispatchSource.makeSignalSource(signal: sig, queue: .main)
             source.setEventHandler { [weak self] in
-                if let self, self.upSent, !self.finished {
+                if let self, self.moveSent, !self.finished {
                     self.sendStopBurst()
                 }
                 exit(130)
@@ -104,7 +139,7 @@ final class Nudge: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     // MARK: - Central
 
     func centralManagerDidUpdateState(_ central: CBCentralManager) {
-        if upSent, central.state != .poweredOn {
+        if moveSent, central.state != .poweredOn {
             log("LINK LOST. If the desk is moving, stop it at the keypad.")
             exit(1)
         }
@@ -149,7 +184,7 @@ final class Nudge: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
 
     func centralManager(_ central: CBCentralManager, didDisconnectPeripheral peripheral: CBPeripheral, error: Error?) {
         guard !concluding, !finished else { return }
-        if upSent {
+        if moveSent {
             // The link is gone, so no stop frame can reach the desk.
             log("LINK LOST. If the desk is moving, stop it at the keypad.")
             exit(1)
@@ -209,6 +244,9 @@ final class Nudge: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
         case .wake:
             log("Subscribed. Do NOT touch the keypad. Waiting \(Int(wakeIdle)) s for the desk to go idle...")
             checkReady()
+        case .goTo:
+            log("Subscribed. Do NOT touch the keypad. Waiting \(Int(wakeIdle)) s for the desk to go idle...")
+            checkReady()
         }
     }
 
@@ -235,7 +273,7 @@ final class Nudge: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
         latestHeight = height
         latestFrameTime = now
 
-        if upSent {
+        if moveSent {
             if startingHeight == nil { startingHeight = height }
             if !statusesAfterUp.contains(status) { statusesAfterUp.append(status) }
             if status == 0x42, firstUpMovingTime == nil { firstUpMovingTime = now }
@@ -246,12 +284,16 @@ final class Nudge: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
         previousStatus = status
         previousHeight = height
 
-        if upSent || changed {
+        if moveSent || gotoLogging || changed {
             logFrame(status: status, height: height, at: now)
         }
 
+        if mode == .goTo {
+            handleGoToFrame(status: status, height: height, at: now)
+        }
+
         // While repeating, anything other than stopped or moving up ends the test.
-        if mode == .wake, upSent, status != 0x40, status != 0x42 {
+        if mode == .wake, moveSent, status != 0x40, status != 0x42 {
             log("Unexpected status \(statusText(status)). Stopping.")
             finish(1)
             return
@@ -276,7 +318,7 @@ final class Nudge: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
 
     private func checkReady() {
         guard !didBecomeReady, !finished, writeCharacteristic != nil else { return }
-        if mode == .wake {
+        if mode == .wake || mode == .goTo {
             // An idle desk may send nothing, so readiness does not need a reading.
             guard notifyCharacteristic?.isNotifying == true else { return }
             didBecomeReady = true
@@ -303,6 +345,8 @@ final class Nudge: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
             log("Clear the area and stand at the keypad. Press Enter to send ONE up command (stop follows after \(stopDelay) s), Ctrl-C to abort.")
         case .wake:
             log("Clear 20 cm above the desk and stand at the keypad without touching it. Press Enter to send REPEATED up commands for \(wakeMaxDuration) s, Ctrl-C to abort.")
+        case .goTo:
+            log("Check UNDER the desk and stand at the keypad. Press Enter to send stop, then move 5 cm DOWN, Ctrl-C to abort.")
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 60) { [weak self] in
             guard let self, !self.promptResolved, !self.finished else { return }
@@ -342,12 +386,14 @@ final class Nudge: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
                 return
             }
             startRepeatingUp()
+        case .goTo:
+            startGoToStops()
         }
     }
 
     private func startRepeatingUp() {
-        guard !upSent else { return }
-        upSent = true
+        guard !moveSent else { return }
+        moveSent = true
         // Only a current reading counts as the starting height.
         if let time = latestFrameTime, Date().timeIntervalSince(time) < 1.0 {
             startingHeight = latestHeight
@@ -372,11 +418,167 @@ final class Nudge: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
         }
     }
 
+    // MARK: - Go-to test
+
+    /// Step 2: three stops 100 ms apart, then wait 2 s before checking for a reading.
+    private func startGoToStops() {
+        gotoLogging = true
+        gotoFirstStopTime = Date()
+        sendStops(count: 3) { [weak self] in
+            guard let self else { return }
+            DispatchQueue.main.asyncAfter(deadline: .now() + gotoPostStopWait) { [weak self] in
+                self?.beginGoToMove()
+            }
+        }
+    }
+
+    private func beginGoToMove() {
+        guard !finished else { return }
+
+        if let firstStop = gotoFirstStopTime, let reading = gotoFirstReadingAfterStop {
+            log(String(format: "Reading after the first stop: yes, %.2f s.",
+                       reading.timeIntervalSince(firstStop)))
+        } else {
+            log("Reading after the first stop: no.")
+        }
+
+        // Step 3: only move from a current, stopped reading in the safe range.
+        guard let frameTime = latestFrameTime, Date().timeIntervalSince(frameTime) < 1.0,
+              latestStatus == 0x40, let height = latestHeight,
+              height >= gotoMinHeight, height <= gotoMaxHeight else {
+            log("No fresh stopped reading between \(gotoMinHeight) and \(gotoMaxHeight) cm. No move sent.")
+            finish(1)
+            return
+        }
+
+        gotoStartHeight = height
+        gotoTarget = height - gotoDrop
+        log("Starting height \(height) cm; target \(height - gotoDrop) cm.")
+        moveSent = true
+        gotoMoveStart = Date()
+        sendGoToFrame()
+    }
+
+    /// Step 4: one move frame per tick, bounded by count and time.
+    private func sendGoToFrame() {
+        guard !finished, !gotoEnding, let moveStart = gotoMoveStart, let target = gotoTarget else { return }
+        let now = Date()
+        guard gotoMoveSends < gotoMaxSends, now.timeIntervalSince(moveStart) < gotoMaxDuration else {
+            endGoToMove(reason: "limit")
+            return
+        }
+        if gotoSawDown, let last = latestFrameTime, now.timeIntervalSince(last) >= gotoReadingGap {
+            endGoToMove(reason: "no reading for 0.5 s after down (41) was seen")
+            return
+        }
+        if !gotoSawDown, now.timeIntervalSince(moveStart) >= gotoDownTimeout {
+            endGoToMove(reason: "down (41) not seen within 3 s")
+            return
+        }
+        gotoMoveSends += 1
+        write(moveToHeightFrame(target))
+        DispatchQueue.main.asyncAfter(deadline: .now() + gotoMoveInterval) { [weak self] in
+            self?.sendGoToFrame()
+        }
+    }
+
+    /// Step 5 and step 6: every abort and the self-stop success path.
+    private func handleGoToFrame(status: UInt8, height: UInt8, at now: Date) {
+        if gotoFirstStopTime != nil, gotoFirstReadingAfterStop == nil {
+            gotoFirstReadingAfterStop = now
+        }
+        guard moveSent, gotoMoveStart != nil,
+              let start = gotoStartHeight, let target = gotoTarget else { return }
+
+        if status == 0x41, !gotoSawDown {
+            gotoSawDown = true
+            gotoDownTime = now
+        }
+        if status == 0x40, gotoSawDown {
+            gotoLastStoppedTime = now
+        }
+        guard !gotoEnding else { return }
+
+        if status != 0x40, status != 0x41 {
+            endGoToMove(reason: "status \(statusText(status))")
+            return
+        }
+        if Int(height) > Int(start) + 1 {
+            endGoToMove(reason: "height \(height) cm is above start + 1")
+            return
+        }
+        if Int(height) < Int(target) - 2 {
+            endGoToMove(reason: "height \(height) cm is below target - 2")
+            return
+        }
+
+        guard gotoSawDown, status == 0x40 else {
+            gotoStoppedRun = 0
+            return
+        }
+        gotoStoppedRun += 1
+        if gotoStoppedRun >= gotoSuccessStopped {
+            endGoToMove(reason: "reached")
+        }
+    }
+
+    private func endGoToMove(reason: String) {
+        guard moveSent, !gotoEnding, !finished else { return }
+        gotoEnding = true
+        gotoEndReason = reason
+        log("Ending move: \(reason).")
+        sendStops(count: 3) { [weak self] in
+            self?.scheduleGoToReport()
+        }
+    }
+
+    private func scheduleGoToReport() {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3.0) { [weak self] in
+            self?.printGoToSummaryAndExit()
+        }
+    }
+
+    private func millisecondsSinceMoveStart(_ date: Date?) -> String {
+        guard let date, let moveStart = gotoMoveStart else { return "not seen" }
+        return "+\(Int(date.timeIntervalSince(moveStart) * 1000)) ms"
+    }
+
+    private func printGoToSummaryAndExit() {
+        guard !finished else { return }
+
+        let woke: String
+        if let firstStop = gotoFirstStopTime, let reading = gotoFirstReadingAfterStop {
+            woke = "yes (\(Int(reading.timeIntervalSince(firstStop) * 1000)) ms after the first stop)"
+        } else {
+            woke = "no"
+        }
+        let error: String
+        if let finalHeight = latestHeight, let target = gotoTarget {
+            error = "\(Int(finalHeight) - Int(target)) cm"
+        } else {
+            error = "unknown"
+        }
+
+        log("")
+        log("Summary:")
+        log("  stop alone woke the desk: \(woke)")
+        log("  start: \(gotoStartHeight.map { "\($0) cm" } ?? "unknown")")
+        log("  target: \(gotoTarget.map { "\($0) cm" } ?? "unknown")")
+        log("  final height: \(latestHeight.map { "\($0) cm" } ?? "unknown")")
+        log("  error (final - target): \(error)")
+        log("  move ended: \(gotoEndReason ?? "not started")")
+        log("  down (41) first seen: \(millisecondsSinceMoveStart(gotoDownTime))")
+        log("  final stopped (40): \(millisecondsSinceMoveStart(gotoLastStoppedTime))")
+
+        concluding = true
+        finish(0)
+    }
+
     // MARK: - Movement
 
     private func sendUp() {
-        guard !upSent, let height = latestHeight else { return }
-        upSent = true
+        guard !moveSent, let height = latestHeight else { return }
+        moveSent = true
         startingHeight = height
         write(upFrame)
         DispatchQueue.main.asyncAfter(deadline: .now() + stopDelay) { [weak self] in
@@ -439,7 +641,15 @@ final class Nudge: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
             return
         }
         peripheral.writeValue(frame, for: characteristic, type: .withoutResponse)
-        log("+\(elapsedMilliseconds(Date())) ms  sent \(frame == upFrame ? "up" : "stop")")
+        let name: String
+        if frame == upFrame {
+            name = "up"
+        } else if frame == stopFrame {
+            name = "stop"
+        } else {
+            name = "move-to-height \(frame[3]) cm"
+        }
+        log("+\(elapsedMilliseconds(Date())) ms  sent \(name)")
     }
 
     /// Three stop frames 100 ms apart, then at least 200 ms for the last one to leave.
@@ -464,7 +674,7 @@ final class Nudge: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     private func finish(_ code: Int32) {
         guard !finished else { return }
         finished = true
-        if upSent {
+        if moveSent {
             sendStopBurst()
         }
         if concluding, let peripheral = target {
