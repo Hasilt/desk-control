@@ -40,7 +40,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         let panel = PanelController(model: model, statusItem: item)
         panel.onOpen = { [weak desk] in desk?.wake() }
-        panel.onClose = { [weak desk] in desk?.holdEnded() }
+        panel.onClose = { [weak model] in model?.endHold() }
         panel.onMouseUp = { [weak model] in model?.endHold() }
         panelController = panel
 

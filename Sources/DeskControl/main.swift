@@ -3,6 +3,13 @@ import Foundation
 
 let arguments = CommandLine.arguments
 
+// UI self-test is handled before any link, panel or app delegate is created.
+if arguments.contains("--ui-selftest") {
+    MainActor.assumeIsolated {
+        exit(UISelfTest.run())
+    }
+}
+
 // Screenshot rendering is handled before any link, panel or app delegate is
 // created, so it can never touch Bluetooth.
 if let flagIndex = arguments.firstIndex(of: "--render-screenshots") {

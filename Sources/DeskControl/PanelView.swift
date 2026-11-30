@@ -12,6 +12,7 @@ struct PanelSnapshot: Equatable {
     var presets: [Int: Int]
     var saveArmed: Bool
     var displayVisible: Bool
+    var holdGeneration: Int
 
     init(
         link: LinkState,
@@ -22,7 +23,8 @@ struct PanelSnapshot: Equatable {
         message: String?,
         presets: [Int: Int],
         saveArmed: Bool = false,
-        displayVisible: Bool = true
+        displayVisible: Bool = true,
+        holdGeneration: Int = 0
     ) {
         self.link = link
         self.heightCM = heightCM
@@ -33,9 +35,15 @@ struct PanelSnapshot: Equatable {
         self.presets = presets
         self.saveArmed = saveArmed
         self.displayVisible = displayVisible
+        self.holdGeneration = holdGeneration
     }
 
-    init(desk: DeskSnapshot, saveArmed: Bool = false, displayVisible: Bool = true) {
+    init(
+        desk: DeskSnapshot,
+        saveArmed: Bool = false,
+        displayVisible: Bool = true,
+        holdGeneration: Int = 0
+    ) {
         self.init(
             link: desk.link,
             heightCM: desk.heightCM,
@@ -45,7 +53,8 @@ struct PanelSnapshot: Equatable {
             message: desk.message,
             presets: desk.presets,
             saveArmed: saveArmed,
-            displayVisible: displayVisible
+            displayVisible: displayVisible,
+            holdGeneration: holdGeneration
         )
     }
 
@@ -61,6 +70,22 @@ struct PanelActions {
     var holdEnded: () -> Void = {}
     var stop: () -> Void = {}
     var quit: () -> Void = {}
+}
+
+enum PanelKeyID: Hashable {
+    case slot(Int)
+    case save
+    case stop
+    case up
+    case down
+}
+
+struct PanelKeyFramesKey: PreferenceKey {
+    static var defaultValue: [PanelKeyID: CGRect] = [:]
+
+    static func reduce(value: inout [PanelKeyID: CGRect], nextValue: () -> [PanelKeyID: CGRect]) {
+        value.merge(nextValue(), uniquingKeysWith: { $1 })
+    }
 }
 
 @MainActor
@@ -120,7 +145,8 @@ final class PanelModel: ObservableObject {
         var next = PanelSnapshot(
             desk: desk,
             saveArmed: snapshot.saveArmed,
-            displayVisible: snapshot.displayVisible
+            displayVisible: snapshot.displayVisible,
+            holdGeneration: snapshot.holdGeneration
         )
         if next.saveArmed && !next.canSave {
             next.saveArmed = false
@@ -133,6 +159,9 @@ final class PanelModel: ObservableObject {
     }
 
     func endHold() {
+        var next = snapshot
+        next.holdGeneration &+= 1
+        snapshot = next
         holdEndedAction()
     }
 
@@ -214,6 +243,7 @@ struct PanelView: View {
     let snapshot: PanelSnapshot
     let actions: PanelActions
     var renderForSnapshot = false
+    var onKeyFrames: (([PanelKeyID: CGRect]) -> Void)? = nil
 
     @State private var pressedDirection: MoveDirection?
 
@@ -229,6 +259,15 @@ struct PanelView: View {
         .frame(width: panelWidth, height: panelHeight)
         .padding(shadowMargin)
         .frame(width: panelWidth + shadowMargin * 2, height: panelHeight + shadowMargin * 2)
+        .coordinateSpace(name: "panel")
+        .onPreferenceChange(PanelKeyFramesKey.self) { frames in
+            onKeyFrames?(frames)
+        }
+        .onChange(of: snapshot.holdGeneration) { _, _ in
+            if pressedDirection != nil {
+                pressedDirection = nil
+            }
+        }
         .onDisappear {
             if pressedDirection != nil {
                 pressedDirection = nil
@@ -316,17 +355,22 @@ struct PanelView: View {
     private var flatKeys: some View {
         HStack(spacing: 0) {
             ForEach(1...4, id: \.self) { slot in
-                flatKey("\(slot)") {
+                flatKey("\(slot)", key: .slot(slot)) {
                     actions.activateSlot(slot)
                 }
                 .help(presetHelp(slot))
                 divider
             }
-            flatKey("S", highlighted: snapshot.saveArmed, enabled: snapshot.canSave) {
+            flatKey("S", key: .save, highlighted: snapshot.saveArmed, enabled: snapshot.canSave) {
                 actions.toggleSave()
             }
             divider
-            flatKey("■", enabled: true, brightness: snapshot.activity == .idle ? 0.38 : 0.95) {
+            flatKey(
+                "■",
+                key: .stop,
+                enabled: true,
+                brightness: snapshot.activity == .idle ? 0.38 : 0.95
+            ) {
                 actions.stop()
             }
         }
@@ -334,6 +378,7 @@ struct PanelView: View {
 
     private func flatKey(
         _ label: String,
+        key: PanelKeyID,
         highlighted: Bool = false,
         enabled: Bool = true,
         brightness: Double = 0.9,
@@ -358,6 +403,16 @@ struct PanelView: View {
         }
         .buttonStyle(.plain)
         .disabled(!enabled && label == "S")
+        .background(frameReporter(key))
+    }
+
+    private func frameReporter(_ key: PanelKeyID) -> some View {
+        GeometryReader { proxy in
+            Color.clear.preference(
+                key: PanelKeyFramesKey.self,
+                value: [key: proxy.frame(in: .named("panel"))]
+            )
+        }
     }
 
     private var divider: some View {
@@ -375,40 +430,39 @@ struct PanelView: View {
 
     private func raisedKey(_ direction: MoveDirection) -> some View {
         let pressed = pressedDirection == direction
-        return Button(action: {}) {
-            ZStack {
-                RoundedRectangle(cornerRadius: 8)
-                    .fill(
-                        LinearGradient(
-                            colors: [
-                                Color(red: 0.34, green: 0.34, blue: 0.36),
-                                Color(red: 0.14, green: 0.14, blue: 0.15),
-                            ],
-                            startPoint: .top,
-                            endPoint: .bottom
-                        )
+        let key: PanelKeyID = direction == .up ? .up : .down
+        return ZStack {
+            RoundedRectangle(cornerRadius: 8)
+                .fill(
+                    LinearGradient(
+                        colors: [
+                            Color(red: 0.34, green: 0.34, blue: 0.36),
+                            Color(red: 0.14, green: 0.14, blue: 0.15),
+                        ],
+                        startPoint: .top,
+                        endPoint: .bottom
                     )
-                    .overlay {
-                        RoundedRectangle(cornerRadius: 8)
-                            .stroke(Color.white.opacity(pressed ? 0.42 : 0.18), lineWidth: 0.75)
-                    }
-                Text(direction == .up ? "▲" : "▼")
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(Color.white.opacity(0.92))
-            }
-            .frame(width: 54, height: 52)
-            .shadow(
-                color: pressed ? Color.white.opacity(0.28) : Color.black.opacity(0.6),
-                radius: pressed ? 7 : 4,
-                x: 0,
-                y: pressed ? 0 : 2
-            )
-            .offset(y: pressed ? 1.5 : 0)
-            .scaleEffect(pressed ? 0.96 : 1)
-            .animation(.easeOut(duration: 0.08), value: pressed)
-            .contentShape(RoundedRectangle(cornerRadius: 8))
+                )
+                .overlay {
+                    RoundedRectangle(cornerRadius: 8)
+                        .stroke(Color.white.opacity(pressed ? 0.42 : 0.18), lineWidth: 0.75)
+                }
+            Text(direction == .up ? "▲" : "▼")
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(Color.white.opacity(0.92))
         }
-        .buttonStyle(.plain)
+        .frame(width: 54, height: 52)
+        .shadow(
+            color: pressed ? Color.white.opacity(0.28) : Color.black.opacity(0.6),
+            radius: pressed ? 7 : 4,
+            x: 0,
+            y: pressed ? 0 : 2
+        )
+        .offset(y: pressed ? 1.5 : 0)
+        .scaleEffect(pressed ? 0.96 : 1)
+        .animation(.easeOut(duration: 0.08), value: pressed)
+        .contentShape(RoundedRectangle(cornerRadius: 8))
+        .background(frameReporter(key))
         .gesture(
             DragGesture(minimumDistance: 0)
                 .onChanged { _ in
