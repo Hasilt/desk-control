@@ -48,3 +48,23 @@ only inside this project. No attribution lines in commits.
 - `swift test` and `scripts/build-app.sh` pass.
 
 Report commits, check output, preview output and anything untested.
+
+## Addendum: no idle space (overrides the sizes above where they differ)
+
+User feedback: the panel has lots of idle space; prune it.
+
+- The panel's size is **derived from its content**, not fixed in advance. No
+  flexible spacers. Expect roughly **310 pt or less wide and 48 pt high**.
+- At most about 6 pt between the three groups, 4 pt between the up and down keys,
+  6 pt above and below the raised keys, and 6 pt between the slanted edge and the
+  nearest content, measured at that content's closest corner.
+- `⋯` and `cm` share one narrow column at the right of the digits (`⋯` above,
+  `cm` and the direction mark below), so neither adds width of its own.
+- The digit area fits three digits (heights of 100 cm and up) with no more room
+  than that. With two digits, centre them in it so the spare room is split evenly.
+- Messages replace the dashes or sit under them inside the digit and unit area,
+  wrapping to two lines if needed, at 8 pt or more, never clipped or overlapping
+  `⋯`. Check the longest ones: `Desk reported an invalid height`,
+  `Bluetooth permission denied` (as shown), `Move took longer than 30 seconds`.
+  Add a seventh screenshot, `7-long-message.png`, and an eighth with height 112
+  while moving, `8-three-digits.png`.
