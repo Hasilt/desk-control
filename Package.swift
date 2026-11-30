@@ -12,6 +12,8 @@ let package = Package(
                 "-Xlinker", "-sectcreate", "-Xlinker", "__TEXT",
                 "-Xlinker", "__info_plist", "-Xlinker", "Sources/deskprobe/Info.plist",
             ])]
-        )
+        ),
+        .target(name: "DeskCore"),
+        .testTarget(name: "DeskCoreTests", dependencies: ["DeskCore"]),
     ]
 )
