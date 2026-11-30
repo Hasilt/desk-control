@@ -367,6 +367,21 @@ Idle desk, three stop frames, then move-to-height 84 cm every 100 ms from 89 cm.
   by itself**, with 0 cm error in this one trial.
 - Down movement works.
 
+### Interrupt test, silent (2026-11-30)
+
+Move-to-height 83 cm from 93 cm, commands stopped after about 1.5 s.
+
+- Last move frame at 9950 ms; status `40` at 11255 ms, **about 1.3 s later**,
+  without any further write.
+- Height went from about 89-90 cm to 85 cm after the last frame, **2 cm short of
+  the target**. One run, downward. The run was ended with Ctrl-C after the desk
+  had stopped, just before the summary.
+
+Unexplained: an earlier run (83 cm, target 93 cm) was ended with Ctrl-C about
+0.6 s after the first move frame, which sends three stops. The next connection
+read 93 cm. Whether the desk carried on to the target or was moved by keypad is
+not yet known.
+
 ## Open questions
 
 1. If move-to-height frames stop part way (or a stop is sent), does the desk stop
