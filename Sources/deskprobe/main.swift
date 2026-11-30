@@ -101,7 +101,7 @@ final class Probe: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
 }
 
 let args = Array(CommandLine.arguments.dropFirst())
-let usage = "Usage: deskprobe scan | deskprobe inspect <name-substring> | deskprobe nudge <name-substring> | deskprobe wake <name-substring> | deskprobe goto <name-substring> | deskprobe interrupt <name-substring> silent|stop"
+let usage = "Usage: deskprobe scan | deskprobe inspect <name-substring> | deskprobe nudge <name-substring> | deskprobe wake <name-substring> | deskprobe goto <name-substring> | deskprobe interrupt <name-substring> silent|stop | deskprobe auto <name-substring>"
 if args.count == 2, args[0] == "nudge", !args[1].isEmpty {
     Nudge.run(filter: args[1])
 }
@@ -121,6 +121,9 @@ if args.count == 3, args[0] == "interrupt", !args[1].isEmpty {
         log(usage)
         exit(2)
     }
+}
+if args.count == 2, args[0] == "auto", !args[1].isEmpty {
+    AutoTest.run(filter: args[1])
 }
 let probe: Probe
 let seconds: Double
