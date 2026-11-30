@@ -97,7 +97,6 @@ final class PanelModel {
     private var blinkTimer: Timer?
     private var blinkSteps = 0
     private var panelIsOpen = false
-    private var ignoreHoldUntilEnd = false
     private var isHolding = false
 
     init(
@@ -124,7 +123,7 @@ final class PanelModel {
             self?.toggleSave()
         }
         actions.holdBegan = { [weak self] direction in
-            guard let self, self.panelIsOpen, !self.ignoreHoldUntilEnd else { return false }
+            guard let self, self.panelIsOpen else { return false }
             self.isHolding = true
             self.holdBeganAction(direction)
             return true
@@ -160,7 +159,6 @@ final class PanelModel {
 
     func panelDidOpen() {
         panelIsOpen = true
-        ignoreHoldUntilEnd = false
         isHolding = false
     }
 
@@ -168,26 +166,20 @@ final class PanelModel {
         panelIsOpen = false
     }
 
+    /// Forced end: panel close or a mouse-up seen by the app's monitors.
     func endHold() {
         let wasHolding = isHolding
-        if wasHolding {
-            ignoreHoldUntilEnd = true
-        }
         isHolding = false
-        var next = snapshot
-        next.holdGeneration &+= 1
         if wasHolding {
             holdEndedAction()
         }
+        // Copy after the action, which may itself have updated the snapshot.
+        var next = snapshot
+        next.holdGeneration &+= 1
         publish(next)
     }
 
     private func endHoldFromGesture() {
-        if ignoreHoldUntilEnd {
-            ignoreHoldUntilEnd = false
-            isHolding = false
-            return
-        }
         guard isHolding else { return }
         isHolding = false
         holdEndedAction()
@@ -317,8 +309,8 @@ final class PanelView: NSView {
     }
 
     func prepareForOpen() {
-        upKey.resetGesture()
-        downKey.resetGesture()
+        upKey.releaseHold()
+        downKey.releaseHold()
     }
 
     func windowPoint(for key: PanelKeyID) -> NSPoint? {
@@ -437,8 +429,8 @@ final class PanelView: NSView {
 
     private func apply(_ previous: PanelSnapshot, _ next: PanelSnapshot) {
         if next.holdGeneration != previous.holdGeneration {
-            upKey.releaseVisualHold()
-            downKey.releaseVisualHold()
+            upKey.releaseHold()
+            downKey.releaseHold()
         }
         if next.presets != previous.presets {
             updatePresetTooltips(next)
@@ -719,11 +711,9 @@ private final class RaisedKeyView: PanelKeyView {
         nil
     }
 
-    func releaseVisualHold() {
-        setPressed(false)
-    }
-
-    func resetGesture() {
+    /// The hold was ended elsewhere: forget this press, so that the next mouse
+    /// down works even if this one never receives its mouse up.
+    func releaseHold() {
         gestureActive = false
         setPressed(false)
     }
@@ -975,7 +965,15 @@ private final class HeightDisplayView: NSView {
             ? 0
             : ("▲" as NSString).size(withAttributes: [.font: directionFont]).width
 
-        var right = bounds.maxX
+        // Alone, the digit row is right-aligned. With a message, both are
+        // centred in the display area, as in the reference renders.
+        let secondaryFont = NSFont.systemFont(ofSize: 8, weight: .regular)
+        let rowWidth = digitWidth
+            + (showCM ? cmWidth + 3 : 0)
+            + (direction == nil ? 0 : directionWidth + 3)
+        let groupWidth = secondary == nil ? rowWidth : bounds.width
+
+        var right = bounds.maxX - (groupWidth - rowWidth) / 2
         if let direction {
             let x = right - directionWidth
             drawCentered(
@@ -1011,12 +1009,12 @@ private final class HeightDisplayView: NSView {
             let color = NSColor.white.withAlphaComponent(problem == nil ? 0.55 : 0.72)
             drawFittedText(
                 secondary,
-                font: NSFont.systemFont(ofSize: 8, weight: .regular),
+                font: secondaryFont,
                 color: color,
                 in: NSRect(
-                    x: bounds.midX - 55,
+                    x: bounds.maxX - groupWidth,
                     y: digitTop + 42,
-                    width: 110,
+                    width: groupWidth,
                     height: 11
                 )
             )

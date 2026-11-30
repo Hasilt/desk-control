@@ -414,6 +414,22 @@ enum UISelfTest {
             failures += 1
         }
 
+        // The key never receives its mouseUp: the very next press must still work.
+        recorder.reset()
+        send(.leftMouseDown, at: point, pressure: 1, to: window)
+        pump(0.12)
+        model.endHold()
+        pump(0.12)
+        recorder.reset()
+        send(.leftMouseDown, at: point, pressure: 1, to: window)
+        pump(0.12)
+        send(.leftMouseUp, at: point, pressure: 0, to: window)
+        pump(0.12)
+        if recorder.events != [.holdBegan(direction), .holdEnded] {
+            print("FAIL lost mouseUp: next press gave \(recorder.events)")
+            failures += 1
+        }
+
         if failures == 0 {
             print("PASS forced end after mouseUp (next press works)")
         }
