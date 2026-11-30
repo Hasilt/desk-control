@@ -17,10 +17,9 @@ these later.
 - An idle desk sends nothing. A stop frame wakes it without moving it.
 - While awake it reports status and height (whole cm) about every 100 ms.
 - A single up command moves it briefly, then it stops by itself (about 1.35 s).
-- Move-to-height stops at the target by itself when commands keep arriving.
+- Move-to-height stops at the target by itself when commands keep arriving. A
+  stop frame does not cancel it; silence halts it after about 1.3 s. Not used.
 - After a stop frame during an up move it travels about 2 cm more (about 0.6 s).
-- Not yet known: whether a move-to-height move ends promptly when commands stop
-  or a stop frame is sent.
 
 ## Step 0: protocol discovery (gate)
 
@@ -94,15 +93,19 @@ The menu bar icon shows the height and indicates when the desk is moving.
 
 ## Presets
 
-> **Under review (2026-11-30):** the interrupt test showed that stop does not
-> cancel move-to-height; the desk carried on to the target. Do not build preset
-> moves from this section until it is revised.
-
 Four, stored on the Mac in whole cm. The keypad's own memories are separate: no
 way to read or recall them was found in this desk's protocol, and saving in one
-does not update the other. A preset move repeats the desk's move-to-height
-command every 100 ms until the desk reports it has stopped at the target.
-Presets stored on the desk are never overwritten.
+does not update the other.
+
+**The Mac drives preset moves with up and down commands** (chosen 2026-11-30).
+The desk's move-to-height command is never sent: a stop frame does not cancel it,
+and the desk carries on to the target.
+
+A preset move repeats up or down every 100 ms. When the height comes within the
+"stop lead" of the target, it stops sending and sends stop three times. The lead
+is set per direction from real-desk tests, to allow for coasting. Expected
+accuracy is about 1 cm. There is no automatic correction move. A target within
+1 cm of the current height does not move the desk.
 
 Hold-to-move repeats up or down every 100 ms and sends stop three times on
 release.
@@ -126,10 +129,6 @@ and the link is up) when:
 A preset move continues if the panel closes. A stalled move is never retried.
 Collision protection is the desk's own.
 
-Before preset moves are built into the app, test on the real desk that a
-move-to-height move ends promptly when commands stop and when stop is sent. If it
-does not, return to this design.
-
 ## Errors
 
 The panel's display area names the problem (Bluetooth off, permission denied, desk not found,
@@ -145,3 +144,6 @@ Step 0 checks this.
 - `DeskController`: tests against a fake desk covering every automatic stop.
 - Real desk, with the user watching: short nudges first, then release, Stop,
   dropped connection and presets.
+- Unattended real-desk runs (authorised by the user on 2026-11-30) use only up,
+  down and stop, target 83 to 93 cm, abort outside 82 to 94 cm, and end entirely
+  on the first unexpected reading or movement.
