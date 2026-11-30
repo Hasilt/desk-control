@@ -433,7 +433,7 @@ final class DeskControllerTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(h.stops, 3)
 
         h.controller.wake()
-        XCTAssertNil(h.message)
+        XCTAssertEqual(h.message, "Desk reported status 64")
     }
 
     @MainActor
@@ -779,6 +779,33 @@ final class DeskControllerTests: XCTestCase {
         h.read(after: 1.0, .stopped, 84)
         XCTAssertEqual(h.activity, .preset(slot: 1, targetCM: 90))
         XCTAssertEqual(h.moves, [.up])
+    }
+
+    @MainActor
+    func testActionsStillClearTheMessage() {
+        let h = Harness()
+        h.read(.stopped, 84)
+        h.read(after: 0.1, .other(0x64), 84)
+        XCTAssertEqual(h.message, "Desk reported status 64")
+
+        h.controller.stop()
+        XCTAssertNil(h.message)
+
+        h.read(.stopped, 84)
+        h.read(after: 0.1, .other(0x64), 84)
+        h.controller.holdBegan(.up)
+        XCTAssertNil(h.message)
+
+        h.controller.stop()
+        h.read(.stopped, 84)
+        h.read(after: 0.1, .other(0x64), 84)
+        h.controller.goToPreset(1)
+        XCTAssertNil(h.message)
+
+        h.read(.stopped, 84)
+        h.read(after: 0.1, .other(0x64), 84)
+        XCTAssertFalse(h.controller.savePreset(1))
+        XCTAssertNil(h.message)
     }
 
     @MainActor

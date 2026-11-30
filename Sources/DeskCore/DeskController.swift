@@ -67,7 +67,6 @@ public final class DeskController {
     // MARK: - User actions
 
     public func wake() {
-        clearMessage()
         guard linkState == .ready else {
             publish()
             return
