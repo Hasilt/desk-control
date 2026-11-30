@@ -353,10 +353,12 @@ public final class DeskController {
         guard var current = move else { return }
         current.lastReadingAt = time
 
-        if current.startHeight == nil {
+        let grace = !current.sawMoving && (time - current.firstCommandAt < 1.0)
+        if grace || current.startHeight == nil {
+            // While coasting is tolerated, the wrong-way baseline follows the
+            // latest reading so a reversal does not compare with stale height.
             current.startHeight = reading.heightCM
         }
-        let grace = !current.sawMoving && (time - current.firstCommandAt < 1.0)
         let direction: MoveDirection
 
         switch reading.status {

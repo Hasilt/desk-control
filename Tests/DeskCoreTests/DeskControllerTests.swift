@@ -451,6 +451,37 @@ final class DeskControllerTests: XCTestCase {
     }
 
     @MainActor
+    func testReversalAfterUpCoastDoesNotAbort() {
+        let h = Harness()
+        h.read(.stopped, 90)
+        h.controller.holdBegan(.down)
+
+        h.read(after: 0.3, .movingUp, 90)
+        XCTAssertNil(h.message)
+        h.read(after: 0.3, .movingUp, 91)
+        XCTAssertNil(h.message)
+
+        h.clock.now += 0.6
+        h.read(.movingDown, 91)
+        XCTAssertNil(h.message)
+        h.read(after: 0.1, .movingDown, 90)
+        XCTAssertNil(h.message)
+        XCTAssertEqual(h.activity, .holding(.down))
+    }
+
+    @MainActor
+    func testWrongWayDownAfterGraceAborts() {
+        let h = Harness()
+        h.read(.stopped, 90)
+        h.controller.holdBegan(.down)
+
+        h.clock.now += 1.1
+        h.read(.movingDown, 91)
+        XCTAssertEqual(h.message, "Desk moved the wrong way")
+        XCTAssertEqual(h.activity, .idle)
+    }
+
+    @MainActor
     func testWrongWayHeightAfterGraceAborts() {
         let h = Harness()
         h.read(.stopped, 80)
