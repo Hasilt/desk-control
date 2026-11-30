@@ -79,7 +79,7 @@ private let autoTrials: [AutoTrialSpec] = [
     AutoTrialSpec(direction: .up, target: 91, lead: 2, mode: .stop),
     AutoTrialSpec(direction: .down, target: 86, lead: 1, mode: .stop),
     AutoTrialSpec(direction: .up, target: 90, lead: 1, mode: .stop),
-    AutoTrialSpec(direction: .down, target: 86, lead: 1, mode: .silent),
+    AutoTrialSpec(direction: .down, target: 87, lead: 1, mode: .silent),
     AutoTrialSpec(direction: .up, target: 89, lead: 1, mode: .silent),
 ]
 
