@@ -1,19 +1,5 @@
 import AppKit
 import DeskCore
-import SwiftUI
-
-private struct UISelfTestHost: View {
-    @ObservedObject var model: PanelModel
-    var onKeyFrames: (([PanelKeyID: CGRect]) -> Void)?
-
-    var body: some View {
-        PanelView(
-            snapshot: model.snapshot,
-            actions: model.actions,
-            onKeyFrames: onKeyFrames
-        )
-    }
-}
 
 @MainActor
 private final class UISelfTestRecorder {
@@ -56,15 +42,16 @@ enum UISelfTest {
                 recorder.events.append(.save)
                 return true
             },
-            holdBegan: { recorder.events.append(.holdBegan($0)) },
+            holdBegan: { direction in
+                recorder.events.append(.holdBegan(direction))
+            },
             holdEnded: { recorder.events.append(.holdEnded) },
             stop: { recorder.events.append(.stop) },
             quit: { recorder.events.append(.quit) }
         )
         model.panelDidOpen()
-        var frames: [PanelKeyID: CGRect] = [:]
-        let view = UISelfTestHost(model: model, onKeyFrames: { frames = $0 })
 
+        let view = PanelView(model: model)
         let size = NSSize(width: 500, height: 120)
         let window = NSWindow(
             contentRect: NSRect(origin: .zero, size: size),
@@ -73,17 +60,13 @@ enum UISelfTest {
             defer: false
         )
         window.isReleasedWhenClosed = false
-        window.contentView = NSHostingView(rootView: view)
+        window.contentView = view
+        view.frame = NSRect(origin: .zero, size: size)
         window.setFrameOrigin(NSPoint(x: -20_000, y: -20_000))
         window.makeKeyAndOrderFront(nil)
         application.activate(ignoringOtherApps: true)
         window.makeKey()
         pump(0.2)
-
-        let deadline = Date().addingTimeInterval(2)
-        while frames.count < 8 && Date() < deadline {
-            pump(0.02)
-        }
 
         var failures = 0
 
@@ -92,13 +75,13 @@ enum UISelfTest {
                 key: .slot(slot),
                 label: "flat key \(slot)",
                 expected: .slot(slot),
-                frames: frames,
+                view: view,
                 window: window,
                 recorder: recorder
             )
         }
         failures += checkSaveKey(
-            frames: frames,
+            view: view,
             window: window,
             model: model
         )
@@ -106,7 +89,7 @@ enum UISelfTest {
             key: .stop,
             label: "flat key stop",
             expected: .stop,
-            frames: frames,
+            view: view,
             window: window,
             recorder: recorder
         )
@@ -115,7 +98,7 @@ enum UISelfTest {
             key: .up,
             direction: .up,
             label: "raised key up",
-            frames: frames,
+            view: view,
             window: window,
             recorder: recorder
         )
@@ -123,14 +106,38 @@ enum UISelfTest {
             key: .down,
             direction: .down,
             label: "raised key down",
-            frames: frames,
+            view: view,
             window: window,
             recorder: recorder
         )
         failures += checkForcedHold(
             key: .up,
             direction: .up,
-            frames: frames,
+            view: view,
+            window: window,
+            recorder: recorder,
+            model: model
+        )
+        failures += checkForcedBeforeThreeTimes(
+            key: .up,
+            direction: .up,
+            view: view,
+            window: window,
+            recorder: recorder,
+            model: model
+        )
+        failures += checkForcedAfterMouseUp(
+            key: .down,
+            direction: .down,
+            view: view,
+            window: window,
+            recorder: recorder,
+            model: model
+        )
+        failures += checkRemovedMidHold(
+            key: .up,
+            direction: .up,
+            view: view,
             window: window,
             recorder: recorder,
             model: model
@@ -138,7 +145,7 @@ enum UISelfTest {
         failures += checkClosedPanel(
             key: .up,
             direction: .up,
-            frames: frames,
+            view: view,
             window: window,
             recorder: recorder,
             model: model
@@ -152,16 +159,15 @@ enum UISelfTest {
         key: PanelKeyID,
         label: String,
         expected: UISelfTestRecorder.Event,
-        frames: [PanelKeyID: CGRect],
+        view: PanelView,
         window: NSWindow,
         recorder: UISelfTestRecorder
     ) -> Int {
         recorder.reset()
-        guard let frame = frames[key] else {
-            print("FAIL \(label): no frame reported")
+        guard let point = view.windowPoint(for: key) else {
+            print("FAIL \(label): no key frame")
             return 1
         }
-        let point = windowPoint(for: frame)
         send(.leftMouseDown, at: point, pressure: 1, to: window)
         pump(0.12)
         send(.leftMouseUp, at: point, pressure: 0, to: window)
@@ -176,15 +182,14 @@ enum UISelfTest {
     }
 
     private static func checkSaveKey(
-        frames: [PanelKeyID: CGRect],
+        view: PanelView,
         window: NSWindow,
         model: PanelModel
     ) -> Int {
-        guard let frame = frames[.save] else {
-            print("FAIL flat key S: no frame reported")
+        guard let point = view.windowPoint(for: .save) else {
+            print("FAIL flat key S: no key frame")
             return 1
         }
-        let point = windowPoint(for: frame)
 
         send(.leftMouseDown, at: point, pressure: 1, to: window)
         send(.leftMouseUp, at: point, pressure: 0, to: window)
@@ -208,15 +213,14 @@ enum UISelfTest {
         key: PanelKeyID,
         direction: MoveDirection,
         label: String,
-        frames: [PanelKeyID: CGRect],
+        view: PanelView,
         window: NSWindow,
         recorder: UISelfTestRecorder
     ) -> Int {
-        guard let frame = frames[key] else {
-            print("FAIL \(label): no frame reported")
+        guard let point = view.windowPoint(for: key) else {
+            print("FAIL \(label): no key frame")
             return 1
         }
-        let point = windowPoint(for: frame)
         var failures = 0
 
         for press in 1...2 {
@@ -247,16 +251,15 @@ enum UISelfTest {
     private static func checkForcedHold(
         key: PanelKeyID,
         direction: MoveDirection,
-        frames: [PanelKeyID: CGRect],
+        view: PanelView,
         window: NSWindow,
         recorder: UISelfTestRecorder,
         model: PanelModel
     ) -> Int {
-        guard let frame = frames[key] else {
-            print("FAIL forced hold: no frame reported")
+        guard let point = view.windowPoint(for: key) else {
+            print("FAIL forced hold: no key frame")
             return 1
         }
-        let point = windowPoint(for: frame)
         var failures = 0
 
         recorder.reset()
@@ -307,19 +310,185 @@ enum UISelfTest {
         return failures
     }
 
-    private static func checkClosedPanel(
+    private static func checkForcedBeforeThreeTimes(
         key: PanelKeyID,
         direction: MoveDirection,
-        frames: [PanelKeyID: CGRect],
+        view: PanelView,
         window: NSWindow,
         recorder: UISelfTestRecorder,
         model: PanelModel
     ) -> Int {
-        guard let frame = frames[key] else {
-            print("FAIL closed panel: no frame reported")
+        guard let point = view.windowPoint(for: key) else {
+            print("FAIL forced before mouseUp: no key frame")
             return 1
         }
-        let point = windowPoint(for: frame)
+        var failures = 0
+
+        for attempt in 1...3 {
+            recorder.reset()
+            send(.leftMouseDown, at: point, pressure: 1, to: window)
+            pump(0.12)
+            guard recorder.events == [.holdBegan(direction)] else {
+                print(
+                    "FAIL forced before mouseUp \(attempt): press gave \(recorder.events)"
+                )
+                failures += 1
+                send(.leftMouseUp, at: point, pressure: 0, to: window)
+                pump(0.12)
+                continue
+            }
+
+            model.endHold()
+            pump(0.12)
+            recorder.reset()
+            send(.leftMouseUp, at: point, pressure: 0, to: window)
+            pump(0.12)
+            if !recorder.events.isEmpty {
+                print(
+                    "FAIL forced before mouseUp \(attempt): release gave \(recorder.events)"
+                )
+                failures += 1
+            }
+
+            recorder.reset()
+            send(.leftMouseDown, at: point, pressure: 1, to: window)
+            pump(0.12)
+            let began = recorder.events == [.holdBegan(direction)]
+            send(.leftMouseUp, at: point, pressure: 0, to: window)
+            pump(0.12)
+            let ended = recorder.events == [.holdBegan(direction), .holdEnded]
+            if !began || !ended {
+                print(
+                    "FAIL forced before mouseUp \(attempt): next press began \(began), "
+                        + "ended \(ended), events \(recorder.events)"
+                )
+                failures += 1
+            }
+        }
+
+        if failures == 0 {
+            print("PASS forced end before mouseUp (three times, next press works)")
+        }
+        return failures
+    }
+
+    private static func checkForcedAfterMouseUp(
+        key: PanelKeyID,
+        direction: MoveDirection,
+        view: PanelView,
+        window: NSWindow,
+        recorder: UISelfTestRecorder,
+        model: PanelModel
+    ) -> Int {
+        guard let point = view.windowPoint(for: key) else {
+            print("FAIL forced after mouseUp: no key frame")
+            return 1
+        }
+        var failures = 0
+
+        recorder.reset()
+        send(.leftMouseDown, at: point, pressure: 1, to: window)
+        pump(0.12)
+        send(.leftMouseUp, at: point, pressure: 0, to: window)
+        pump(0.12)
+        if recorder.events != [.holdBegan(direction), .holdEnded] {
+            print("FAIL forced after mouseUp: press gave \(recorder.events)")
+            failures += 1
+        }
+
+        model.endHold()
+        pump(0.12)
+        recorder.reset()
+
+        send(.leftMouseDown, at: point, pressure: 1, to: window)
+        pump(0.12)
+        let began = recorder.events == [.holdBegan(direction)]
+        send(.leftMouseUp, at: point, pressure: 0, to: window)
+        pump(0.12)
+        let ended = recorder.events == [.holdBegan(direction), .holdEnded]
+        if !began || !ended {
+            print(
+                "FAIL forced after mouseUp: next press began \(began), "
+                    + "ended \(ended), events \(recorder.events)"
+            )
+            failures += 1
+        }
+
+        if failures == 0 {
+            print("PASS forced end after mouseUp (next press works)")
+        }
+        return failures
+    }
+
+    private static func checkRemovedMidHold(
+        key: PanelKeyID,
+        direction: MoveDirection,
+        view: PanelView,
+        window: NSWindow,
+        recorder: UISelfTestRecorder,
+        model: PanelModel
+    ) -> Int {
+        guard let point = view.windowPoint(for: key) else {
+            print("FAIL removed mid-hold: no key frame")
+            return 1
+        }
+        var failures = 0
+
+        recorder.reset()
+        send(.leftMouseDown, at: point, pressure: 1, to: window)
+        pump(0.12)
+        if recorder.events != [.holdBegan(direction)] {
+            print("FAIL removed mid-hold: press gave \(recorder.events)")
+            failures += 1
+        }
+
+        window.contentView = nil
+        pump(0.12)
+        let endedOnRemoval = recorder.events == [.holdBegan(direction), .holdEnded]
+        if !endedOnRemoval {
+            print("FAIL removed mid-hold: removal gave \(recorder.events)")
+            failures += 1
+        }
+
+        window.contentView = view
+        view.frame = NSRect(origin: .zero, size: NSSize(width: 500, height: 120))
+        model.panelDidOpen()
+        window.makeKey()
+        pump(0.12)
+
+        recorder.reset()
+        send(.leftMouseDown, at: point, pressure: 1, to: window)
+        pump(0.12)
+        let began = recorder.events == [.holdBegan(direction)]
+        send(.leftMouseUp, at: point, pressure: 0, to: window)
+        pump(0.12)
+        let ended = recorder.events == [.holdBegan(direction), .holdEnded]
+        if !began || !ended {
+            print(
+                "FAIL removed mid-hold: next press began \(began), "
+                    + "ended \(ended), events \(recorder.events)"
+            )
+            failures += 1
+        }
+
+        if failures == 0 {
+            print("PASS view removed mid-hold (hold ended, next press works)")
+        }
+        return failures
+    }
+
+    private static func checkClosedPanel(
+        key: PanelKeyID,
+        direction: MoveDirection,
+        view: PanelView,
+        window: NSWindow,
+        recorder: UISelfTestRecorder,
+        model: PanelModel
+    ) -> Int {
+        guard let point = view.windowPoint(for: key) else {
+            print("FAIL closed panel: no key frame")
+            return 1
+        }
         var failures = 0
 
         model.panelWillClose()
@@ -353,10 +522,6 @@ enum UISelfTest {
             print("PASS closed panel (ignored while closed, works after open)")
         }
         return failures
-    }
-
-    private static func windowPoint(for frame: CGRect) -> NSPoint {
-        NSPoint(x: frame.midX, y: 120 - frame.midY)
     }
 
     private static func send(

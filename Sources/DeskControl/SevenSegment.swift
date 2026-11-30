@@ -1,26 +1,60 @@
-import SwiftUI
+import AppKit
 
-/// A small seven-segment character display. It draws the segments itself so the
-/// panel does not depend on a font.
-struct SevenSegmentDisplay: View {
-    let text: String
-    var isDimmed = false
+/// Draws the small seven-segment characters itself, without a font.
+enum SevenSegment {
+    static let digitWidth: CGFloat = 24
+    static let digitHeight: CGFloat = 40
+    static let spacing: CGFloat = 4
 
-    var body: some View {
-        HStack(spacing: 4) {
-            ForEach(Array(text.enumerated()), id: \.offset) { _, character in
-                SevenSegmentDigit(character: character, litOpacity: isDimmed ? 0.28 : 1)
-            }
-        }
-        .shadow(color: .white.opacity(isDimmed ? 0 : 0.18), radius: 2)
+    static func width(for text: String) -> CGFloat {
+        guard !text.isEmpty else { return 0 }
+        return CGFloat(text.count) * digitWidth + CGFloat(text.count - 1) * spacing
     }
-}
 
-private struct SevenSegmentDigit: View {
-    let character: Character
-    let litOpacity: Double
+    static func draw(
+        text: String,
+        origin: NSPoint,
+        litOpacity: CGFloat,
+        glow: Bool
+    ) {
+        NSGraphicsContext.saveGraphicsState()
+        if glow {
+            let shadow = NSShadow()
+            shadow.shadowColor = NSColor.white.withAlphaComponent(0.18)
+            shadow.shadowBlurRadius = 2
+            shadow.shadowOffset = .zero
+            shadow.set()
+        }
 
-    private var activeSegments: Set<Int> {
+        for (index, character) in text.enumerated() {
+            let rect = NSRect(
+                x: origin.x + CGFloat(index) * (digitWidth + spacing),
+                y: origin.y,
+                width: digitWidth,
+                height: digitHeight
+            )
+            drawDigit(character, in: rect, litOpacity: litOpacity)
+        }
+        NSGraphicsContext.restoreGraphicsState()
+    }
+
+    private static func drawDigit(
+        _ character: Character,
+        in rect: NSRect,
+        litOpacity: CGFloat
+    ) {
+        let active = activeSegments(for: character)
+        let thickness = min(rect.width * 0.15, rect.height * 0.075)
+        let paths = segmentPaths(in: rect, thickness: thickness)
+
+        for (index, path) in paths.enumerated() {
+            let opacity = active.contains(index) ? litOpacity : 0.04
+            NSColor.white.withAlphaComponent(opacity).setFill()
+            path.fill()
+        }
+    }
+
+    private static func activeSegments(for character: Character) -> Set<Int> {
         switch character {
         case "0": return [0, 1, 2, 3, 4, 5]
         case "1": return [1, 2]
@@ -37,23 +71,9 @@ private struct SevenSegmentDigit: View {
         }
     }
 
-    var body: some View {
-        Canvas { context, size in
-            let width = size.width
-            let height = size.height
-            let thickness = min(width * 0.15, height * 0.075)
-            let paths = segmentPaths(width: width, height: height, thickness: thickness)
-
-            for (index, path) in paths.enumerated() {
-                let on = activeSegments.contains(index)
-                let color = Color.white.opacity(on ? litOpacity : 0.04)
-                context.fill(path, with: .color(color))
-            }
-        }
-        .frame(width: 24, height: 40)
-    }
-
-    private func segmentPaths(width: CGFloat, height: CGFloat, thickness: CGFloat) -> [Path] {
+    private static func segmentPaths(in rect: NSRect, thickness: CGFloat) -> [NSBezierPath] {
+        let width = rect.width
+        let height = rect.height
         let half = thickness / 2
         let xInset = thickness * 0.55
         let yInset = thickness * 0.55
@@ -63,38 +83,42 @@ private struct SevenSegmentDigit: View {
         let left = thickness * 0.55
         let right = width - thickness * 0.55
 
-        func horizontal(_ y: CGFloat) -> Path {
-            var path = Path()
-            path.move(to: CGPoint(x: xInset + thickness * 0.45, y: y - half))
-            path.addLine(to: CGPoint(x: width - xInset - thickness * 0.45, y: y - half))
-            path.addLine(to: CGPoint(x: width - xInset, y: y))
-            path.addLine(to: CGPoint(x: width - xInset - thickness * 0.45, y: y + half))
-            path.addLine(to: CGPoint(x: xInset + thickness * 0.45, y: y + half))
-            path.addLine(to: CGPoint(x: xInset, y: y))
-            path.closeSubpath()
+        func point(_ x: CGFloat, _ y: CGFloat) -> NSPoint {
+            NSPoint(x: rect.minX + x, y: rect.minY + y)
+        }
+
+        func horizontal(_ y: CGFloat) -> NSBezierPath {
+            let path = NSBezierPath()
+            path.move(to: point(xInset + thickness * 0.45, y - half))
+            path.line(to: point(width - xInset - thickness * 0.45, y - half))
+            path.line(to: point(width - xInset, y))
+            path.line(to: point(width - xInset - thickness * 0.45, y + half))
+            path.line(to: point(xInset + thickness * 0.45, y + half))
+            path.line(to: point(xInset, y))
+            path.close()
             return path
         }
 
-        func vertical(_ x: CGFloat, _ y0: CGFloat, _ y1: CGFloat) -> Path {
-            var path = Path()
-            path.move(to: CGPoint(x: x, y: y0))
-            path.addLine(to: CGPoint(x: x + half, y: y0 + thickness * 0.45))
-            path.addLine(to: CGPoint(x: x + half, y: y1 - thickness * 0.45))
-            path.addLine(to: CGPoint(x: x, y: y1))
-            path.addLine(to: CGPoint(x: x - half, y: y1 - thickness * 0.45))
-            path.addLine(to: CGPoint(x: x - half, y: y0 + thickness * 0.45))
-            path.closeSubpath()
+        func vertical(_ x: CGFloat, _ y0: CGFloat, _ y1: CGFloat) -> NSBezierPath {
+            let path = NSBezierPath()
+            path.move(to: point(x, y0))
+            path.line(to: point(x + half, y0 + thickness * 0.45))
+            path.line(to: point(x + half, y1 - thickness * 0.45))
+            path.line(to: point(x, y1))
+            path.line(to: point(x - half, y1 - thickness * 0.45))
+            path.line(to: point(x - half, y0 + thickness * 0.45))
+            path.close()
             return path
         }
 
         return [
-            horizontal(top),                             // a
-            vertical(right, top + yInset, middle - yInset),  // b
-            vertical(right, middle + yInset, bottom - yInset), // c
-            horizontal(bottom),                          // d
-            vertical(left, middle + yInset, bottom - yInset),  // e
-            vertical(left, top + yInset, middle - yInset),      // f
-            horizontal(middle),                          // g
+            horizontal(top),
+            vertical(right, top + yInset, middle - yInset),
+            vertical(right, middle + yInset, bottom - yInset),
+            horizontal(bottom),
+            vertical(left, middle + yInset, bottom - yInset),
+            vertical(left, top + yInset, middle - yInset),
+            horizontal(middle),
         ]
     }
 }

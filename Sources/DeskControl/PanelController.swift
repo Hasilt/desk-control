@@ -1,7 +1,6 @@
 import AppKit
 import DeskCore
 import QuartzCore
-import SwiftUI
 
 private final class DeskPanel: NSPanel {
     override var canBecomeKey: Bool { true }
@@ -14,8 +13,10 @@ final class PanelController {
     var onClose: (() -> Void)?
     var onMouseUp: (() -> Void)?
 
-    private let panel: DeskPanel
+    private let model: PanelModel
     private weak var statusButton: NSStatusBarButton?
+    private var panel: DeskPanel?
+    private var panelView: PanelView?
     private var outsideMonitor: Any?
     private var localClickMonitor: Any?
     private var keyMonitor: Any?
@@ -24,28 +25,12 @@ final class PanelController {
     private var mouseUpGlobalMonitor: Any?
 
     init(model: PanelModel, statusItem: NSStatusItem) {
+        self.model = model
         statusButton = statusItem.button
-        panel = DeskPanel(
-            contentRect: NSRect(x: 0, y: 0, width: 500, height: 120),
-            styleMask: [.borderless, .nonactivatingPanel],
-            backing: .buffered,
-            defer: false
-        )
-        panel.isOpaque = false
-        panel.backgroundColor = .clear
-        panel.hasShadow = false
-        panel.isReleasedWhenClosed = false
-        panel.hidesOnDeactivate = false
-        panel.level = .popUpMenu
-        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient]
-
-        let host = NSHostingView(rootView: PanelHostView(model: model))
-        host.frame = NSRect(x: 0, y: 0, width: 500, height: 120)
-        panel.contentView = host
     }
 
     func toggle() {
-        if panel.isVisible {
+        if panel?.isVisible == true {
             close()
         } else {
             open()
@@ -54,6 +39,9 @@ final class PanelController {
 
     func open() {
         guard let statusWindow = statusButton?.window else { return }
+        let panel = makePanelIfNeeded()
+        panelView?.prepareForOpen()
+
         let screen = statusWindow.screen ?? NSScreen.main
         let statusFrame = statusWindow.frame
         let size = panel.frame.size
@@ -84,7 +72,7 @@ final class PanelController {
     }
 
     func close() {
-        guard panel.isVisible else { return }
+        guard let panel, panel.isVisible else { return }
         onClose?()
         removeMonitors()
 
@@ -92,9 +80,35 @@ final class PanelController {
             context.duration = 0.14
             context.timingFunction = CAMediaTimingFunction(name: .easeIn)
             panel.animator().alphaValue = 0
-        } completionHandler: { [weak self] in
-            self?.panel.orderOut(nil)
+        } completionHandler: { [weak panel] in
+            panel?.orderOut(nil)
         }
+    }
+
+    private func makePanelIfNeeded() -> DeskPanel {
+        if let panel { return panel }
+
+        let panel = DeskPanel(
+            contentRect: NSRect(origin: .zero, size: PanelView.rootSize),
+            styleMask: [.borderless, .nonactivatingPanel],
+            backing: .buffered,
+            defer: false
+        )
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.hasShadow = false
+        panel.isReleasedWhenClosed = false
+        panel.hidesOnDeactivate = false
+        panel.level = .popUpMenu
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient]
+
+        let view = PanelView(model: model)
+        view.frame = NSRect(origin: .zero, size: PanelView.rootSize)
+        panel.contentView = view
+
+        self.panel = panel
+        panelView = view
+        return panel
     }
 
     // MARK: - Event monitors
@@ -168,6 +182,7 @@ final class PanelController {
     }
 
     private func closeIfOutside() {
+        guard let panel else { return }
         let location = NSEvent.mouseLocation
         if panel.frame.contains(location) { return }
         if let buttonWindow = statusButton?.window, buttonWindow.frame.contains(location) {

@@ -1,6 +1,15 @@
 import AppKit
 import DeskCore
-import SwiftUI
+
+@MainActor
+private final class ScreenshotCanvasView: NSView {
+    override var isFlipped: Bool { true }
+
+    override func draw(_ dirtyRect: NSRect) {
+        NSColor(srgbRed: 0.54, green: 0.54, blue: 0.55, alpha: 1).setFill()
+        bounds.fill()
+    }
+}
 
 @MainActor
 enum Screenshots {
@@ -86,20 +95,41 @@ enum Screenshots {
         ]
 
         for (name, snapshot) in cases {
-            let content = ZStack {
-                Color(red: 0.54, green: 0.54, blue: 0.55)
-                PanelView(snapshot: snapshot, actions: PanelActions(), renderForSnapshot: true)
-            }
-            .frame(width: 540, height: 160)
+            let model = PanelModel(
+                snapshot: snapshot,
+                preset: { _ in },
+                save: { _ in false },
+                holdBegan: { _ in },
+                holdEnded: {},
+                stop: {},
+                quit: {}
+            )
+            let canvas = ScreenshotCanvasView(
+                frame: NSRect(x: 0, y: 0, width: 540, height: 160)
+            )
+            let panel = PanelView(model: model, renderForSnapshot: true)
+            panel.frame = NSRect(x: 20, y: 20, width: 500, height: 120)
+            canvas.addSubview(panel)
+            canvas.layoutSubtreeIfNeeded()
 
-            let renderer = ImageRenderer(content: content)
-            renderer.scale = 2
-            guard let image = renderer.cgImage else {
-                fputs("Could not render \(name)\n", stderr)
+            guard let representation = NSBitmapImageRep(
+                bitmapDataPlanes: nil,
+                pixelsWide: 1080,
+                pixelsHigh: 320,
+                bitsPerSample: 8,
+                samplesPerPixel: 4,
+                hasAlpha: true,
+                isPlanar: false,
+                colorSpaceName: .deviceRGB,
+                bytesPerRow: 0,
+                bitsPerPixel: 0
+            ) else {
+                fputs("Could not allocate \(name)\n", stderr)
                 continue
             }
-            let representation = NSBitmapImageRep(cgImage: image)
             representation.size = NSSize(width: 540, height: 160)
+            canvas.cacheDisplay(in: canvas.bounds, to: representation)
+
             guard let data = representation.representation(using: .png, properties: [:]) else {
                 fputs("Could not encode \(name)\n", stderr)
                 continue
