@@ -126,19 +126,29 @@ public final class DeskController {
 
     public func goToPreset(_ slot: Int) {
         clearMessage()
+
+        // Any preset key, including an empty one, first stops an active preset
+        // or its wake phase.
+        switch activity {
+        case .preset, .waking:
+            endMove(sendStops: linkState == .ready, at: now())
+            publish()
+            return
+        case .holding, .idle:
+            break
+        }
+
         guard let target = presets.height(slot: slot) else {
             publish()
             return
         }
 
         switch activity {
-        case .preset, .waking:
-            endMove(sendStops: linkState == .ready, at: now())
-            publish()
-            return
         case .holding:
             endMove(sendStops: linkState == .ready, at: now())
         case .idle:
+            break
+        case .preset, .waking:
             break
         }
 

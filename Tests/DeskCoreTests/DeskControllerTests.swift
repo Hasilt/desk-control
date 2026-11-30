@@ -293,6 +293,39 @@ final class DeskControllerTests: XCTestCase {
     }
 
     @MainActor
+    func testEmptyPresetStopsActivePreset() {
+        let h = Harness()
+        h.presets.save(heightCM: 92, slot: 1)
+        h.read(.stopped, 89)
+        h.controller.goToPreset(1)
+        XCTAssertEqual(h.activity, .preset(slot: 1, targetCM: 92))
+        h.link.sent.removeAll()
+
+        h.controller.goToPreset(2)
+        XCTAssertEqual(h.activity, .idle)
+        XCTAssertEqual(h.stops, 1)
+        h.advance(0.2)
+        XCTAssertEqual(h.stops, 3)
+        XCTAssertTrue(h.moves.isEmpty)
+    }
+
+    @MainActor
+    func testEmptyPresetStopsWaking() {
+        let h = Harness()
+        h.presets.save(heightCM: 90, slot: 1)
+        h.controller.goToPreset(1)
+        XCTAssertEqual(h.activity, .waking)
+        h.link.sent.removeAll()
+
+        h.controller.goToPreset(2)
+        XCTAssertEqual(h.activity, .idle)
+        XCTAssertEqual(h.stops, 1)
+        h.advance(0.2)
+        XCTAssertEqual(h.stops, 3)
+        XCTAssertTrue(h.moves.isEmpty)
+    }
+
+    @MainActor
     func testGoToPresetDuringPresetOnlyStopsIt() {
         let h = Harness()
         h.presets.save(heightCM: 92, slot: 1)
