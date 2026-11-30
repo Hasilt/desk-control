@@ -195,7 +195,7 @@ public final class DeskController {
               let readingAt = lastReadingAt,
               time - readingAt < 1,
               reading.status == .stopped,
-              reading.heightCM > 0 else {
+              DeskProtocol.trustedHeightRange.contains(reading.heightCM) else {
             publish()
             return false
         }
@@ -327,10 +327,20 @@ public final class DeskController {
             break
         }
 
-        guard reading.heightCM > 0 else {
-            // Not trusted, but the frame still shows the link is alive.
-            if move != nil {
-                move?.lastReadingAt = time
+        guard DeskProtocol.trustedHeightRange.contains(reading.heightCM) else {
+            // An implausible height is never live, persisted or used to steer.
+            lastTrustedReading = nil
+            lastReadingAt = nil
+
+            if activity == .waking {
+                // The desk may still answer with a good height before the
+                // wake deadline; this frame changes nothing.
+                publish()
+                return
+            }
+            if activity != .idle || move != nil {
+                abortMove("Desk reported an invalid height", at: time)
+                return
             }
             publish()
             return

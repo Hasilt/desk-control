@@ -502,7 +502,7 @@ final class DeskControllerTests: XCTestCase {
 
         for index in 1...310 {
             h.clock.now = 1_000 + Double(index) * 0.1
-            if index % 2 == 0 { height += 1 }
+            if index % 10 == 0 { height += 1 }
             h.read(.movingUp, height)
             h.controller.tick()
             if h.activity == .idle { break }
@@ -716,5 +716,81 @@ final class DeskControllerTests: XCTestCase {
         XCTAssertNil(h.controller.snapshot.movement)
         XCTAssertFalse(h.controller.snapshot.isLive)
         XCTAssertEqual(h.controller.snapshot.heightCM, 85)
+    }
+
+    @MainActor
+    func testInvalidHeightsAreNeverLiveOrPersisted() {
+        for height in [0, 255, 29, 201] {
+            let h = Harness()
+            h.read(.stopped, 84)
+            h.read(after: 0.1, .stopped, height)
+
+            XCTAssertFalse(h.controller.snapshot.isLive, "\(height) cm was live")
+            XCTAssertNil(h.controller.snapshot.movement)
+            XCTAssertEqual(h.controller.snapshot.heightCM, 84)
+            XCTAssertEqual(h.presets.lastKnownHeightCM, 84)
+            XCTAssertFalse(h.controller.savePreset(1))
+        }
+    }
+
+    @MainActor
+    func testInvalidHeightAbortsHold() {
+        for height in [0, 255, 29, 201] {
+            let h = Harness()
+            h.read(.stopped, 84)
+            h.controller.holdBegan(.up)
+            h.read(after: 0.1, .movingUp, height)
+
+            XCTAssertEqual(h.message, "Desk reported an invalid height")
+            XCTAssertEqual(h.activity, .idle)
+            h.advance(0.25)
+            XCTAssertEqual(h.stops, 3)
+        }
+    }
+
+    @MainActor
+    func testInvalidHeightAbortsPreset() {
+        for height in [0, 255, 29, 201] {
+            let h = Harness()
+            h.presets.save(heightCM: 92, slot: 1)
+            h.read(.stopped, 89)
+            h.controller.goToPreset(1)
+            h.read(after: 0.1, .movingUp, height)
+
+            XCTAssertEqual(h.message, "Desk reported an invalid height")
+            XCTAssertEqual(h.activity, .idle)
+            h.advance(0.25)
+            XCTAssertEqual(h.stops, 3)
+        }
+    }
+
+    @MainActor
+    func testInvalidHeightWhileWakingIsIgnored() {
+        let h = Harness()
+        h.presets.save(heightCM: 90, slot: 1)
+        h.controller.goToPreset(1)
+        XCTAssertEqual(h.activity, .waking)
+
+        h.read(after: 0.5, .stopped, 29)
+        XCTAssertEqual(h.activity, .waking)
+        XCTAssertTrue(h.moves.isEmpty)
+        XCTAssertEqual(h.stops, 1)
+
+        h.read(after: 1.0, .stopped, 84)
+        XCTAssertEqual(h.activity, .preset(slot: 1, targetCM: 90))
+        XCTAssertEqual(h.moves, [.up])
+    }
+
+    @MainActor
+    func testBoundaryHeightsAreTrusted() {
+        for height in [30, 200] {
+            let h = Harness()
+            h.read(.stopped, height)
+
+            XCTAssertTrue(h.controller.snapshot.isLive)
+            XCTAssertEqual(h.controller.snapshot.heightCM, height)
+            XCTAssertTrue(h.controller.savePreset(1))
+            XCTAssertEqual(h.presets.height(slot: 1), height)
+        }
     }
 }

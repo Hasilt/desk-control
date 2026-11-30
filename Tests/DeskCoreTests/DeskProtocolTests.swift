@@ -30,6 +30,16 @@ final class DeskProtocolTests: XCTestCase {
         XCTAssertNil(DeskProtocol.decode(Data([0x98, 0x40, 0x01, 0x4C, 0x25])))
     }
 
+    func testTrustedHeightRange() {
+        XCTAssertEqual(DeskProtocol.trustedHeightRange, 30...200)
+        XCTAssertFalse(DeskProtocol.trustedHeightRange.contains(0))
+        XCTAssertFalse(DeskProtocol.trustedHeightRange.contains(29))
+        XCTAssertTrue(DeskProtocol.trustedHeightRange.contains(30))
+        XCTAssertTrue(DeskProtocol.trustedHeightRange.contains(200))
+        XCTAssertFalse(DeskProtocol.trustedHeightRange.contains(201))
+        XCTAssertFalse(DeskProtocol.trustedHeightRange.contains(255))
+    }
+
     func testCommandFrames() {
         XCTAssertEqual([UInt8](DeskCommand.up.data), [0xD9, 0xFF, 0x01, 0x00, 0x59])
         XCTAssertEqual([UInt8](DeskCommand.down.data), [0xD9, 0xFF, 0x02, 0x00, 0x5A])

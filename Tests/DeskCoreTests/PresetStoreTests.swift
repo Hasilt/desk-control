@@ -45,4 +45,30 @@ final class PresetStoreTests: XCTestCase {
         store.lastKnownHeightCM = nil
         XCTAssertNil(store.lastKnownHeightCM)
     }
+
+    func testInvalidHeightsAreIgnoredOnSaveAndLoad() {
+        for height in [0, 255, 29, 201] {
+            store.save(heightCM: height, slot: 1)
+            XCTAssertNil(store.height(slot: 1), "slot accepted \(height)")
+            store.lastKnownHeightCM = height
+            XCTAssertNil(store.lastKnownHeightCM, "last known accepted \(height)")
+        }
+
+        for height in [30, 200] {
+            store.save(heightCM: height, slot: 1)
+            XCTAssertEqual(store.height(slot: 1), height)
+            store.lastKnownHeightCM = height
+            XCTAssertEqual(store.lastKnownHeightCM, height)
+        }
+    }
+
+    func testInvalidStoredHeightsLoadAsNil() {
+        defaults.set(29, forKey: "DeskControl.preset.1")
+        defaults.set(201, forKey: "DeskControl.preset.2")
+        defaults.set(0, forKey: "DeskControl.lastKnownHeightCM")
+
+        XCTAssertNil(store.height(slot: 1))
+        XCTAssertNil(store.height(slot: 2))
+        XCTAssertNil(store.lastKnownHeightCM)
+    }
 }
