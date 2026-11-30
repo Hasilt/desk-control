@@ -94,6 +94,10 @@ The menu bar icon shows the height and indicates when the desk is moving.
 
 ## Presets
 
+> **Under review (2026-11-30):** the interrupt test showed that stop does not
+> cancel move-to-height; the desk carried on to the target. Do not build preset
+> moves from this section until it is revised.
+
 Four, stored on the Mac in whole cm. The keypad's own memories are separate: no
 way to read or recall them was found in this desk's protocol, and saving in one
 does not update the other. A preset move repeats the desk's move-to-height

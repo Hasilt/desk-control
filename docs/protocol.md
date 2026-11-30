@@ -382,10 +382,27 @@ Unexplained: an earlier run (83 cm, target 93 cm) was ended with Ctrl-C about
 read 93 cm. Whether the desk carried on to the target or was moved by keypad is
 not yet known.
 
+### Interrupt test, stop (2026-11-30)
+
+**A stop frame does not cancel a move-to-height move.** Upward, 83 cm, target
+93 cm.
+
+- Last move frame at 44922 ms (height 86 cm); three stops at 45026-45230 ms.
+- Status stayed `42` until 47344 ms, about 2.4 s after the last move frame, and
+  the desk **reached the target, 93 cm** (7 cm further).
+- In contrast, going silent halted a move-to-height after about 1.3 s, short of
+  the target. One run each.
+- The earlier Ctrl-C run (which sends three stops) also ended at the target,
+  consistent with this.
+- The tool's "stopped (40) after last move frame: +-1357 ms" is a reporting bug;
+  use the frame times above.
+- **Do not rely on Ctrl-C in `deskprobe goto` or `interrupt`:** their abort paths
+  send stop. Use the keypad.
+
 ## Open questions
 
-1. If move-to-height frames stop part way (or a stop is sent), does the desk stop
-   promptly or carry on to the target?
+1. What, if anything, cancels a move-to-height move faster than going silent?
+   (Stop does not.)
 2. Which error statuses occur on this desk, and how are they cleared?
 3. Can the phone app and the Mac connect at the same time, or must the phone app
    be closed?
