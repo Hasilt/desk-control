@@ -40,7 +40,7 @@ enum PanelLayout {
 
     static let digitWidth: CGFloat = 16
     static let digitHeight: CGFloat = 28
-    static let digitSpacing: CGFloat = 1.5
+    static let digitSpacing: CGFloat = 3
     static let digitCount = 3
     static let unitColumnWidth: CGFloat = 12
     static let unitColumnGap: CGFloat = 2
