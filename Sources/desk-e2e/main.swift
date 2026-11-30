@@ -31,13 +31,13 @@ private final class E2ERunner {
     private let presets: PresetStore
     private let defaults: UserDefaults
     private let suiteName: String
-    private let started = Date()
+    private let started = MonotonicClock.now()
 
     private var signalSources: [DispatchSourceSignal] = []
     private var tickTask: Task<Void, Never>?
     private var results: [StepResult] = []
     private var finished = false
-    private var firstMoveAt: Date?
+    private var firstMoveAt: TimeInterval?
     private var stepStopHeight: Int?
 
     init() {
@@ -53,13 +53,13 @@ private final class E2ERunner {
         link = BluetoothDeskLink()
         guarded = GuardedLink(
             upstream: link,
-            now: { Date.timeIntervalSinceReferenceDate }
+            now: { MonotonicClock.now() }
         )
         controller = DeskController(
             link: guarded,
             presets: presets,
             config: MotionConfig(),
-            now: { Date.timeIntervalSinceReferenceDate }
+            now: { MonotonicClock.now() }
         )
         wire()
     }
@@ -124,7 +124,7 @@ private final class E2ERunner {
             guard let self else { return }
             if command != .stop {
                 if self.firstMoveAt == nil {
-                    self.firstMoveAt = Date()
+                    self.firstMoveAt = MonotonicClock.now()
                 }
             }
             self.log("sent \(self.name(of: command))")
@@ -235,8 +235,8 @@ private final class E2ERunner {
                     return false
                 }
                 if moving {
-                    let observed = firstMoveAt ?? Date()
-                    let elapsed = Date().timeIntervalSince(observed)
+                    let observed = firstMoveAt ?? MonotonicClock.now()
+                    let elapsed = MonotonicClock.now() - observed
                     if elapsed < stopAfter {
                         await sleep(stopAfter - elapsed)
                     }
@@ -296,8 +296,8 @@ private final class E2ERunner {
     }
 
     private func waitUntil(_ timeout: TimeInterval, _ condition: () -> Bool) async -> Bool {
-        let deadline = Date().addingTimeInterval(timeout)
-        while Date() < deadline {
+        let deadline = MonotonicClock.now() + timeout
+        while MonotonicClock.now() < deadline {
             if finished || guarded.isAborted { return false }
             if condition() { return true }
             await sleep(0.02)
@@ -321,7 +321,7 @@ private final class E2ERunner {
     }
 
     private func log(_ message: String) {
-        let milliseconds = Int(Date().timeIntervalSince(started) * 1000)
+        let milliseconds = Int((MonotonicClock.now() - started) * 1000)
         print("+\(milliseconds) ms  \(message)")
         fflush(stdout)
     }

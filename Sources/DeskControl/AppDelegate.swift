@@ -7,7 +7,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var controller: DeskController!
     private var model: PanelModel!
     private var panelController: PanelController!
-    private var tickTimer: Timer?
+    private var tickTimer: DispatchSourceTimer?
     private var sleepObserver: NSObjectProtocol?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -17,7 +17,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             link: link,
             presets: presets,
             config: MotionConfig(),
-            now: { Date.timeIntervalSinceReferenceDate }
+            now: { MonotonicClock.now() }
         )
         controller = desk
 
@@ -92,14 +92,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func startTicking() {
-        let timer = Timer(
-            timeInterval: 0.05,
-            target: self,
-            selector: #selector(tick),
-            userInfo: nil,
-            repeats: true
+        let timer = DispatchSource.makeTimerSource(queue: .main)
+        timer.schedule(
+            deadline: .now(),
+            repeating: .milliseconds(50),
+            leeway: .milliseconds(5)
         )
-        RunLoop.main.add(timer, forMode: .common)
+        timer.setEventHandler { [weak self] in
+            MainActor.assumeIsolated {
+                self?.tick()
+            }
+        }
+        timer.resume()
         tickTimer = timer
     }
 
@@ -116,11 +120,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    /// Keep the run loop alive briefly so queued stop frames can leave.
+    /// Keep the run loop alive briefly so queued stop frames can leave. The
+    /// main-queue timer cannot fire while this blocks, so tick by hand.
     private func pumpRunLoop(for interval: TimeInterval) {
-        let deadline = Date().addingTimeInterval(interval)
-        while Date() < deadline {
-            RunLoop.main.run(until: min(deadline, Date().addingTimeInterval(0.01)))
+        let deadline = MonotonicClock.now() + interval
+        while MonotonicClock.now() < deadline {
+            controller?.tick()
+            CFRunLoopRunInMode(.defaultMode, 0.01, true)
         }
     }
 }

@@ -782,6 +782,23 @@ final class DeskControllerTests: XCTestCase {
     }
 
     @MainActor
+    func testStopBurstCompletesUnderRepeatedManualTicks() {
+        let h = Harness()
+        h.controller.holdBegan(.up)
+        h.controller.stop()
+        XCTAssertEqual(h.stops, 1)
+
+        for _ in 0..<30 {
+            h.clock.now += 0.01
+            h.controller.tick()
+        }
+        XCTAssertEqual(h.stops, 3)
+
+        h.advance(1.0)
+        XCTAssertEqual(h.stops, 3)
+    }
+
+    @MainActor
     func testBoundaryHeightsAreTrusted() {
         for height in [30, 200] {
             let h = Harness()
