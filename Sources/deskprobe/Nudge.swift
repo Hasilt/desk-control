@@ -39,24 +39,42 @@ private let gotoMinHeight: UInt8 = 65
 private let gotoMaxHeight: UInt8 = 120
 private let gotoDrop: UInt8 = 5
 
-/// Movement tests. `.single` sends one "up" frame; `.wake` repeats it for a
-/// bounded time; `.goTo` sends stop, then a bounded downward move-to-height.
-final class Nudge: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
-    enum Mode { case single, wake, goTo }
+/// Interrupt test: wake with stops, then a bounded move-to-height cut off by
+/// either silence or stop frames.
+private let interruptPostStopWait: TimeInterval = 2.0
+private let interruptMoveInterval: TimeInterval = 0.1
+private let interruptMoveDuration: TimeInterval = 1.5
+private let interruptMaxSends = 15
+private let interruptObservation: TimeInterval = 8.0
+private let interruptReadingGap: TimeInterval = 0.5
+private let interruptConfirmWait: TimeInterval = 0.5
+private let interruptMinHeight: UInt8 = 70
+private let interruptMaxHeight: UInt8 = 110
+private let interruptPivotHeight: UInt8 = 90
+private let interruptTravel: UInt8 = 10
 
-    static func run(filter: String, mode: Mode = .single) -> Never {
+/// Movement tests. `.single` sends one "up" frame; `.wake` repeats it for a
+/// bounded time; `.goTo` sends stop, then a bounded downward move-to-height;
+/// `.interrupt` cuts a bounded move-to-height off with silence or stops.
+final class Nudge: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
+    enum Mode { case single, wake, goTo, interrupt }
+    enum InterruptStyle { case silent, stop }
+
+    static func run(filter: String, mode: Mode = .single,
+                    interruptStyle: InterruptStyle = .silent) -> Never {
         // Step 1: refuse non-interactive input before any Bluetooth object exists.
         guard isatty(STDIN_FILENO) != 0 else {
             log("deskprobe movement tests must be run in an interactive terminal.")
             exit(2)
         }
-        let nudge = Nudge(filter: filter, mode: mode)
+        let nudge = Nudge(filter: filter, mode: mode, interruptStyle: interruptStyle)
         withExtendedLifetime(nudge) { RunLoop.main.run() }
         exit(1)
     }
 
     private let filter: String
     private let mode: Mode
+    private let interruptStyle: InterruptStyle
     private var upStarted: Date?
     private var upSends = 0
     private let start = Date()
@@ -102,8 +120,28 @@ final class Nudge: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     private var gotoEnding = false
     private var gotoEndReason: String?
 
-    private init(filter: String, mode: Mode) {
+    // Interrupt mode state.
+    private var interruptLogging = false
+    private var interruptStartHeight: UInt8?
+    private var interruptTarget: UInt8?
+    private var interruptDirectionUp = false
+    private var interruptMoveStart: Date?
+    private var interruptMoveSends = 0
+    private var interruptMoving = false
+    private var interruptWatching = false
+    private var interruptObserving = false
+    private var interruptObservationScheduled = false
+    private var interruptSawMoving = false
+    private var interruptLastMoveFrameTime: Date?
+    private var interruptHeightAtLastMoveFrame: UInt8?
+    private var interruptFirstStoppedAfterLastMove: Date?
+    private var interruptAbortReason: String?
+    private var interruptMovePromptResolved = false
+    private var interruptSawMovingByInterrupt = false
+
+    private init(filter: String, mode: Mode, interruptStyle: InterruptStyle) {
         self.mode = mode
+        self.interruptStyle = interruptStyle
         self.filter = filter.lowercased()
         super.init()
         installSignalHandlers()
@@ -247,6 +285,9 @@ final class Nudge: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
         case .goTo:
             log("Subscribed. Do NOT touch the keypad. Waiting \(Int(wakeIdle)) s for the desk to go idle...")
             checkReady()
+        case .interrupt:
+            log("Subscribed.")
+            checkReady()
         }
     }
 
@@ -284,12 +325,15 @@ final class Nudge: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
         previousStatus = status
         previousHeight = height
 
-        if moveSent || gotoLogging || changed {
+        if moveSent || gotoLogging || interruptLogging || changed {
             logFrame(status: status, height: height, at: now)
         }
 
         if mode == .goTo {
             handleGoToFrame(status: status, height: height, at: now)
+        }
+        if mode == .interrupt {
+            handleInterruptFrame(status: status, height: height, at: now)
         }
 
         // While repeating, anything other than stopped or moving up ends the test.
@@ -330,6 +374,13 @@ final class Nudge: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
             }
             return
         }
+        if mode == .interrupt {
+            // No idle wait: the first stop burst wakes the desk.
+            guard notifyCharacteristic?.isNotifying == true else { return }
+            didBecomeReady = true
+            beginInterruptWakePrompt()
+            return
+        }
         guard latestFrameTime != nil else { return }
         // Wait for the desk to be stopped; the 30 s timeout covers a desk that never is.
         guard latestStatus == 0x40 else { return }
@@ -347,6 +398,8 @@ final class Nudge: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
             log("Clear 20 cm above the desk and stand at the keypad without touching it. Press Enter to send REPEATED up commands for \(wakeMaxDuration) s, Ctrl-C to abort.")
         case .goTo:
             log("Check UNDER the desk and stand at the keypad. Press Enter to send stop, then move 5 cm DOWN, Ctrl-C to abort.")
+        case .interrupt:
+            return
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 60) { [weak self] in
             guard let self, !self.promptResolved, !self.finished else { return }
@@ -388,6 +441,8 @@ final class Nudge: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
             startRepeatingUp()
         case .goTo:
             startGoToStops()
+        case .interrupt:
+            break
         }
     }
 
@@ -569,6 +624,247 @@ final class Nudge: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
         log("  move ended: \(gotoEndReason ?? "not started")")
         log("  down (41) first seen: \(millisecondsSinceMoveStart(gotoDownTime))")
         log("  final stopped (40): \(millisecondsSinceMoveStart(gotoLastStoppedTime))")
+
+        concluding = true
+        finish(0)
+    }
+
+    // MARK: - Interrupt test
+
+    private var interruptStyleName: String {
+        interruptStyle == .silent ? "silent" : "stop"
+    }
+
+    private var interruptMovingStatus: UInt8 {
+        interruptDirectionUp ? 0x42 : 0x41
+    }
+
+    /// Step 2: one prompt. The stop burst only wakes the desk.
+    private func beginInterruptWakePrompt() {
+        tcflush(STDIN_FILENO, TCIFLUSH)
+        log("Stand at the keypad. Press Enter to wake the desk (no movement).")
+        Thread.detachNewThread { [weak self] in
+            let line = readLine()
+            DispatchQueue.main.async {
+                guard let self, !self.finished else { return }
+                self.handleInterruptWakeEnter(line)
+            }
+        }
+    }
+
+    private func handleInterruptWakeEnter(_ line: String?) {
+        guard line != nil else {
+            log("End of input. Nothing sent.")
+            finish(1)
+            return
+        }
+        interruptLogging = true
+        log("Sending stop to wake the desk (no movement).")
+        sendStops(count: 3) { [weak self] in
+            guard let self else { return }
+            DispatchQueue.main.asyncAfter(deadline: .now() + interruptPostStopWait) { [weak self] in
+                self?.beginInterruptMovePrompt()
+            }
+        }
+    }
+
+    /// Step 3 and step 4: check the reading, then prompt for the move.
+    private func beginInterruptMovePrompt() {
+        guard !finished else { return }
+        guard let frameTime = latestFrameTime, Date().timeIntervalSince(frameTime) < 1.0,
+              latestStatus == 0x40, let height = latestHeight,
+              height >= interruptMinHeight, height <= interruptMaxHeight else {
+            log("No fresh stopped reading between \(interruptMinHeight) and \(interruptMaxHeight) cm. No move sent.")
+            finish(1)
+            return
+        }
+
+        interruptStartHeight = height
+        interruptDirectionUp = height < interruptPivotHeight
+        let target = interruptDirectionUp ? height + interruptTravel : height - interruptTravel
+        interruptTarget = target
+
+        // Discard anything typed during the wake wait.
+        tcflush(STDIN_FILENO, TCIFLUSH)
+        let direction = interruptDirectionUp ? "UP" : "DOWN"
+        let check = interruptDirectionUp ? "ABOVE" : "UNDERNEATH"
+        log("Mode: \(interruptStyleName). Direction: \(direction). Check \(check) the desk: start \(height) cm, target \(target) cm.")
+        log("Press Enter to move, Ctrl-C to abort.")
+
+        DispatchQueue.main.asyncAfter(deadline: .now() + 60) { [weak self] in
+            guard let self, !self.interruptMovePromptResolved, !self.finished else { return }
+            self.interruptMovePromptResolved = true
+            log("No Enter within 60 seconds. No move sent.")
+            self.finish(1)
+        }
+        Thread.detachNewThread { [weak self] in
+            let line = readLine()
+            DispatchQueue.main.async {
+                guard let self, !self.interruptMovePromptResolved, !self.finished else { return }
+                self.interruptMovePromptResolved = true
+                self.handleInterruptMoveEnter(line)
+            }
+        }
+    }
+
+    private func handleInterruptMoveEnter(_ line: String?) {
+        guard line != nil else {
+            log("End of input. No move sent.")
+            finish(1)
+            return
+        }
+        // Step 4: one stop, then re-check the same height is current before moving.
+        write(stopFrame)
+        DispatchQueue.main.asyncAfter(deadline: .now() + interruptConfirmWait) { [weak self] in
+            guard let self, !self.finished else { return }
+            guard let frameTime = self.latestFrameTime, Date().timeIntervalSince(frameTime) < 1.0,
+                  self.latestStatus == 0x40, self.latestHeight == self.interruptStartHeight else {
+                log("No fresh stopped reading at the same height. No move sent.")
+                self.finish(1)
+                return
+            }
+            self.startInterruptMove()
+        }
+    }
+
+    /// Step 5: bounded move frames from the first one.
+    private func startInterruptMove() {
+        guard !finished, !moveSent, let target = interruptTarget else { return }
+        moveSent = true
+        interruptWatching = true
+        interruptMoving = true
+        interruptMoveStart = Date()
+        interruptMoveSends = 0
+        log("Sending move-to-height \(target) cm every \(Int(interruptMoveInterval * 1000)) ms for \(interruptMoveDuration) s.")
+        sendInterruptMoveFrame()
+    }
+
+    private func sendInterruptMoveFrame() {
+        guard !finished, interruptMoving,
+              let moveStart = interruptMoveStart, let target = interruptTarget else { return }
+        let now = Date()
+        if interruptMoveSends >= interruptMaxSends || now.timeIntervalSince(moveStart) >= interruptMoveDuration {
+            endInterruptMovePhase()
+            return
+        }
+        if interruptSawMoving, let last = latestFrameTime, now.timeIntervalSince(last) >= interruptReadingGap {
+            abortInterrupt(reason: "no reading for \(interruptReadingGap) s after movement was seen")
+            return
+        }
+        interruptMoveSends += 1
+        interruptHeightAtLastMoveFrame = latestHeight
+        interruptLastMoveFrameTime = now
+        write(moveToHeightFrame(target))
+        DispatchQueue.main.asyncAfter(deadline: .now() + interruptMoveInterval) { [weak self] in
+            self?.sendInterruptMoveFrame()
+        }
+    }
+
+    /// Step 5 interruption and step 6 observation.
+    private func endInterruptMovePhase() {
+        guard !finished, interruptMoving else { return }
+        interruptMoving = false
+        interruptSawMovingByInterrupt = interruptSawMoving
+
+        if !interruptSawMovingByInterrupt {
+            log("Moving status \(statusText(interruptMovingStatus)) was never seen before the interrupt. Sending stop in \(interruptStyleName) mode.")
+            sendStops(count: 3) {}
+        } else if interruptStyle == .stop {
+            log("Interrupt: sending stop.")
+            sendStops(count: 3) {}
+        } else {
+            log("Interrupt: silent (no write).")
+        }
+        beginInterruptObservation()
+    }
+
+    private func beginInterruptObservation() {
+        guard !interruptObservationScheduled, !finished else { return }
+        interruptObservationScheduled = true
+        interruptObserving = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + interruptObservation) { [weak self] in
+            self?.printInterruptSummaryAndExit()
+        }
+    }
+
+    /// Step 7: abort rules while watching a move.
+    private func handleInterruptFrame(status: UInt8, height: UInt8, at now: Date) {
+        guard moveSent, let start = interruptStartHeight, let target = interruptTarget else { return }
+
+        if status == interruptMovingStatus { interruptSawMoving = true }
+        if status == 0x40, let last = interruptLastMoveFrameTime, now > last,
+           interruptFirstStoppedAfterLastMove == nil {
+            interruptFirstStoppedAfterLastMove = now
+        }
+
+        guard interruptWatching, interruptAbortReason == nil else { return }
+
+        if status != 0x40, status != interruptMovingStatus {
+            abortInterrupt(reason: "status \(statusText(status))")
+        } else if interruptDirectionUp, Int(height) < Int(start) - 1 {
+            abortInterrupt(reason: "height \(height) cm is more than 1 cm below start \(start) cm")
+        } else if !interruptDirectionUp, Int(height) > Int(start) + 1 {
+            abortInterrupt(reason: "height \(height) cm is more than 1 cm above start \(start) cm")
+        } else if interruptDirectionUp, Int(height) > Int(target) + 2 {
+            abortInterrupt(reason: "height \(height) cm is more than 2 cm past target \(target) cm")
+        } else if !interruptDirectionUp, Int(height) < Int(target) - 2 {
+            abortInterrupt(reason: "height \(height) cm is more than 2 cm past target \(target) cm")
+        }
+    }
+
+    private func abortInterrupt(reason: String) {
+        guard !finished, interruptAbortReason == nil else { return }
+        interruptAbortReason = reason
+        interruptMoving = false
+        log("ABORT: \(reason). Sending stop.")
+        sendStops(count: 3) {}
+        if !interruptObserving {
+            beginInterruptObservation()
+        }
+    }
+
+    private func printInterruptSummaryAndExit() {
+        guard !finished else { return }
+        interruptObserving = false
+        interruptWatching = false
+
+        let finalHeight = latestHeight
+        let travel: String
+        if let finalHeight, let lastHeight = interruptHeightAtLastMoveFrame {
+            travel = "\(Int(finalHeight) - Int(lastHeight)) cm"
+        } else {
+            travel = "unknown"
+        }
+        let stoppedAfterLastMove: String
+        if let last = interruptLastMoveFrameTime, let stopped = interruptFirstStoppedAfterLastMove {
+            stoppedAfterLastMove = "+\(Int(stopped.timeIntervalSince(last) * 1000)) ms"
+        } else {
+            stoppedAfterLastMove = "not seen"
+        }
+
+        let result: String
+        if let finalHeight, let target = interruptTarget, abs(Int(finalHeight) - Int(target)) <= 1 {
+            result = "Result: reached the target"
+        } else if let finalHeight, let target = interruptTarget,
+                  latestStatus == 0x40, interruptSawMoving, interruptAbortReason == nil {
+            let remaining = interruptDirectionUp ? Int(target) - Int(finalHeight) : Int(finalHeight) - Int(target)
+            result = remaining >= 3 ? "Result: stopped short of target" : "Result: inconclusive"
+        } else {
+            result = "Result: inconclusive"
+        }
+
+        log("")
+        log("Summary:")
+        log("  mode: \(interruptStyleName)")
+        log("  direction: \(interruptDirectionUp ? "UP" : "DOWN")")
+        log("  start: \(interruptStartHeight.map { "\($0) cm" } ?? "unknown")")
+        log("  target: \(interruptTarget.map { "\($0) cm" } ?? "unknown")")
+        log("  height at last move frame: \(interruptHeightAtLastMoveFrame.map { "\($0) cm" } ?? "unknown")")
+        log("  final height: \(finalHeight.map { "\($0) cm" } ?? "unknown")")
+        log("  travel after last move frame: \(travel)")
+        log("  stopped (40) after last move frame: \(stoppedAfterLastMove)")
+        log("  abort reason: \(interruptAbortReason ?? "none")")
+        log("  \(result)")
 
         concluding = true
         finish(0)

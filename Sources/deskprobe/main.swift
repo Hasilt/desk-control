@@ -101,6 +101,7 @@ final class Probe: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
 }
 
 let args = Array(CommandLine.arguments.dropFirst())
+let usage = "Usage: deskprobe scan | deskprobe inspect <name-substring> | deskprobe nudge <name-substring> | deskprobe wake <name-substring> | deskprobe goto <name-substring> | deskprobe interrupt <name-substring> silent|stop"
 if args.count == 2, args[0] == "nudge", !args[1].isEmpty {
     Nudge.run(filter: args[1])
 }
@@ -109,6 +110,17 @@ if args.count == 2, args[0] == "wake", !args[1].isEmpty {
 }
 if args.count == 2, args[0] == "goto", !args[1].isEmpty {
     Nudge.run(filter: args[1], mode: .goTo)
+}
+if args.count == 3, args[0] == "interrupt", !args[1].isEmpty {
+    switch args[2] {
+    case "silent":
+        Nudge.run(filter: args[1], mode: .interrupt, interruptStyle: .silent)
+    case "stop":
+        Nudge.run(filter: args[1], mode: .interrupt, interruptStyle: .stop)
+    default:
+        log(usage)
+        exit(2)
+    }
 }
 let probe: Probe
 let seconds: Double
@@ -119,7 +131,7 @@ if args == ["scan"] {
     probe = Probe(filter: args[1])
     seconds = 60
 } else {
-    log("Usage: deskprobe scan | deskprobe inspect <name-substring> | deskprobe nudge <name-substring> | deskprobe wake <name-substring> | deskprobe goto <name-substring>")
+    log(usage)
     exit(2)
 }
 DispatchQueue.main.asyncAfter(deadline: .now() + seconds) { exit(0) }
