@@ -260,13 +260,7 @@ final class PanelModel {
 
 @MainActor
 final class PanelView: NSView {
-    static let rootSize = NSSize(width: 500, height: 120)
-    static let panelWidth: CGFloat = 482.5
-    static let panelHeight: CGFloat = 90
-    static let panelOrigin = NSPoint(
-        x: (rootSize.width - panelWidth) / 2,
-        y: 15
-    )
+    static let rootSize = PanelLayout.rootSize
 
     private let model: PanelModel
     private let renderForSnapshot: Bool
@@ -335,17 +329,8 @@ final class PanelView: NSView {
     }
 
     private func buildViews() {
-        backgroundView.frame = NSRect(
-            x: Self.panelOrigin.x,
-            y: Self.panelOrigin.y,
-            width: Self.panelWidth,
-            height: Self.panelHeight
-        )
+        backgroundView.frame = NSRect(origin: .zero, size: Self.rootSize)
         addSubview(backgroundView)
-
-        let panelX = Self.panelOrigin.x
-        let panelY = Self.panelOrigin.y
-        var x = panelX + 38
 
         for slot in 1...4 {
             let key = FlatKeyView(
@@ -354,14 +339,11 @@ final class PanelView: NSView {
                 accessibilityLabel: "Preset \(slot)",
                 action: { [weak model] in model?.actions.activateSlot(slot) }
             )
-            key.frame = NSRect(x: x, y: panelY + 27, width: 27, height: 44)
+            key.frame = PanelLayout.flatKeyRect(slot - 1)
             addSubview(key)
             flatKeys[.slot(slot)] = key
             slotKeys[slot] = key
-            x += 27
-
-            addDivider(at: x, y: panelY + 39.5)
-            x += 0.5
+            addDivider(afterFlatIndex: slot - 1)
         }
 
         saveKey = FlatKeyView(
@@ -370,13 +352,10 @@ final class PanelView: NSView {
             accessibilityLabel: "Save",
             action: { [weak model] in model?.actions.toggleSave() }
         )
-        saveKey.frame = NSRect(x: x, y: panelY + 27, width: 27, height: 44)
+        saveKey.frame = PanelLayout.flatKeyRect(4)
         addSubview(saveKey)
         flatKeys[.save] = saveKey
-        x += 27
-
-        addDivider(at: x, y: panelY + 39.5)
-        x += 0.5
+        addDivider(afterFlatIndex: 4)
 
         stopKey = FlatKeyView(
             keyID: .stop,
@@ -384,37 +363,27 @@ final class PanelView: NSView {
             accessibilityLabel: "Stop",
             action: { [weak model] in model?.actions.stop() }
         )
-        stopKey.frame = NSRect(x: x, y: panelY + 27, width: 27, height: 44)
+        stopKey.frame = PanelLayout.flatKeyRect(5)
         addSubview(stopKey)
         flatKeys[.stop] = stopKey
 
-        upKey.frame = NSRect(x: panelX + 210.5, y: panelY + 19, width: 62, height: 60)
-        downKey.frame = NSRect(x: panelX + 274.5, y: panelY + 19, width: 62, height: 60)
+        upKey.frame = PanelLayout.upKeyRect
+        downKey.frame = PanelLayout.downKeyRect
         addSubview(upKey)
         addSubview(downKey)
         flatKeys[.up] = upKey
         flatKeys[.down] = downKey
 
-        heightDisplay.frame = NSRect(
-            x: panelX + 344.5,
-            y: panelY + 14,
-            width: 108,
-            height: 70
-        )
+        heightDisplay.frame = PanelLayout.displayRect
         addSubview(heightDisplay)
 
-        ellipsis.frame = NSRect(
-            x: panelX + Self.panelWidth - 46,
-            y: panelY + 11,
-            width: 30,
-            height: 22
-        )
+        ellipsis.frame = PanelLayout.ellipsisRect
         addSubview(ellipsis)
     }
 
-    private func addDivider(at x: CGFloat, y: CGFloat) {
+    private func addDivider(afterFlatIndex index: Int) {
         let divider = DividerView()
-        divider.frame = NSRect(x: x, y: y, width: 0.5, height: 19)
+        divider.frame = PanelLayout.dividerRect(afterFlatIndex: index)
         addSubview(divider)
     }
 
@@ -485,13 +454,19 @@ private final class PanelBackgroundView: NSView {
     override var isFlipped: Bool { true }
 
     override func draw(_ dirtyRect: NSRect) {
-        let path = TrapezoidPath.make(in: bounds)
+        let panelRect = PanelLayout.panelRect
+        let path = TrapezoidPath.make(in: panelRect)
+
+        // The window has no top margin, so clipping to its bounds is what
+        // keeps any shadow or outline from appearing above the panel.
+        NSGraphicsContext.saveGraphicsState()
+        NSBezierPath(rect: bounds).addClip()
 
         NSGraphicsContext.saveGraphicsState()
         let shadow = NSShadow()
         shadow.shadowColor = NSColor.black.withAlphaComponent(0.45)
-        shadow.shadowBlurRadius = 18
-        shadow.shadowOffset = NSSize(width: 0, height: 7)
+        shadow.shadowBlurRadius = PanelLayout.shadowBlurRadius
+        shadow.shadowOffset = PanelLayout.shadowOffset
         shadow.set()
 
         NSColor(srgbRed: 0.19, green: 0.19, blue: 0.20, alpha: 1).setFill()
@@ -505,8 +480,8 @@ private final class PanelBackgroundView: NSView {
             ending: NSColor(srgbRed: 0.045, green: 0.045, blue: 0.05, alpha: 1)
         )
         base?.draw(
-            from: NSPoint(x: bounds.midX, y: bounds.minY),
-            to: NSPoint(x: bounds.midX, y: bounds.maxY),
+            from: NSPoint(x: panelRect.midX, y: panelRect.minY),
+            to: NSPoint(x: panelRect.midX, y: panelRect.maxY),
             options: []
         )
         NSGraphicsContext.restoreGraphicsState()
@@ -520,27 +495,30 @@ private final class PanelBackgroundView: NSView {
             (NSColor.clear, 1)
         )
         overlay?.draw(
-            from: NSPoint(x: bounds.midX, y: bounds.minY),
-            to: NSPoint(x: bounds.midX, y: bounds.maxY),
+            from: NSPoint(x: panelRect.midX, y: panelRect.minY),
+            to: NSPoint(x: panelRect.midX, y: panelRect.maxY),
             options: []
         )
         NSGraphicsContext.restoreGraphicsState()
 
+        // No top line: the panel's top edge sits flush against the menu bar.
+        let outline = TrapezoidPath.outline(in: panelRect)
         NSColor.white.withAlphaComponent(0.10).setStroke()
-        path.lineWidth = 0.75
-        path.stroke()
+        outline.lineWidth = PanelLayout.outlineWidth
+        outline.stroke()
+
+        NSGraphicsContext.restoreGraphicsState()
     }
 }
 
 enum TrapezoidPath {
     static func make(in rect: NSRect) -> NSBezierPath {
-        let topWidth = rect.width
-        let inset: CGFloat = 25
-        let radius: CGFloat = 10
+        let inset = PanelLayout.bottomInset
+        let radius = PanelLayout.cornerRadius
         let path = NSBezierPath()
 
         path.move(to: NSPoint(x: rect.minX, y: rect.minY))
-        path.line(to: NSPoint(x: rect.minX + topWidth, y: rect.minY))
+        path.line(to: NSPoint(x: rect.maxX, y: rect.minY))
         path.line(to: NSPoint(x: rect.maxX - inset, y: rect.maxY - radius))
         addQuadratic(
             to: NSPoint(x: rect.maxX - inset - radius, y: rect.maxY),
@@ -556,6 +534,31 @@ enum TrapezoidPath {
             to: path
         )
         path.close()
+        return path
+    }
+
+    /// The two slanted sides and the rounded bottom, without the top edge.
+    static func outline(in rect: NSRect) -> NSBezierPath {
+        let inset = PanelLayout.bottomInset
+        let radius = PanelLayout.cornerRadius
+        let path = NSBezierPath()
+
+        path.move(to: NSPoint(x: rect.minX, y: rect.minY))
+        path.line(to: NSPoint(x: rect.minX + inset, y: rect.maxY - radius))
+        addQuadratic(
+            to: NSPoint(x: rect.minX + inset + radius, y: rect.maxY),
+            control: NSPoint(x: rect.minX + inset, y: rect.maxY),
+            from: NSPoint(x: rect.minX + inset, y: rect.maxY - radius),
+            to: path
+        )
+        path.line(to: NSPoint(x: rect.maxX - inset - radius, y: rect.maxY))
+        addQuadratic(
+            to: NSPoint(x: rect.maxX - inset, y: rect.maxY - radius),
+            control: NSPoint(x: rect.maxX - inset, y: rect.maxY),
+            from: NSPoint(x: rect.maxX - inset - radius, y: rect.maxY),
+            to: path
+        )
+        path.line(to: NSPoint(x: rect.maxX, y: rect.minY))
         return path
     }
 
@@ -674,12 +677,15 @@ private final class FlatKeyView: PanelKeyView {
             NSColor.white.withAlphaComponent(0.13).setFill()
             NSBezierPath(
                 roundedRect: bounds,
-                xRadius: 5,
-                yRadius: 5
+                xRadius: PanelLayout.flatCornerRadius,
+                yRadius: PanelLayout.flatCornerRadius
             ).fill()
         }
 
-        let font = NSFont.systemFont(ofSize: label == "■" ? 13 : 17, weight: .thin)
+        let font = NSFont.systemFont(
+            ofSize: PanelLayout.flatLabelFontSize,
+            weight: .thin
+        )
         let opacity: CGFloat = highlighted ? 1 : (enabled ? brightness : 0.25)
         let color = NSColor.white.withAlphaComponent(opacity)
         drawCentered(label, font: font, color: color, in: bounds)
@@ -694,7 +700,7 @@ private final class RaisedKeyView: PanelKeyView {
     private var gestureActive = false
 
     var visualRect: NSRect {
-        bounds.insetBy(dx: 4, dy: 4)
+        bounds
     }
 
     init(direction: MoveDirection, actions: PanelActions) {
@@ -755,8 +761,11 @@ private final class RaisedKeyView: PanelKeyView {
     override func draw(_ dirtyRect: NSRect) {
         var rect = visualRect
         if pressed {
-            rect = rect.insetBy(dx: rect.width * 0.02, dy: rect.height * 0.02)
-            rect.origin.y += 1.5
+            rect = rect.insetBy(
+                dx: rect.width * PanelLayout.raisedPressedInsetFraction,
+                dy: rect.height * PanelLayout.raisedPressedInsetFraction
+            )
+            rect.origin.y += PanelLayout.raisedPressedOffsetY
         }
 
         NSGraphicsContext.saveGraphicsState()
@@ -772,7 +781,11 @@ private final class RaisedKeyView: PanelKeyView {
         }
         shadow.set()
 
-        let path = NSBezierPath(roundedRect: rect, xRadius: 8, yRadius: 8)
+        let path = NSBezierPath(
+            roundedRect: rect,
+            xRadius: PanelLayout.raisedCornerRadius,
+            yRadius: PanelLayout.raisedCornerRadius
+        )
         NSColor(srgbRed: 0.34, green: 0.34, blue: 0.36, alpha: 1).setFill()
         path.fill()
         NSGraphicsContext.restoreGraphicsState()
@@ -791,12 +804,15 @@ private final class RaisedKeyView: PanelKeyView {
         NSGraphicsContext.restoreGraphicsState()
 
         NSColor.white.withAlphaComponent(pressed ? 0.42 : 0.18).setStroke()
-        path.lineWidth = 0.75
+        path.lineWidth = PanelLayout.raisedOutlineWidth
         path.stroke()
 
         drawCentered(
             label,
-            font: NSFont.systemFont(ofSize: 14, weight: .semibold),
+            font: NSFont.systemFont(
+                ofSize: PanelLayout.raisedArrowFontSize,
+                weight: .semibold
+            ),
             color: NSColor.white.withAlphaComponent(0.92),
             in: rect
         )
@@ -854,7 +870,10 @@ private final class EllipsisView: NSView {
     override func draw(_ dirtyRect: NSRect) {
         drawCentered(
             "⋯",
-            font: NSFont.systemFont(ofSize: 17, weight: .regular),
+            font: NSFont.systemFont(
+                ofSize: PanelLayout.ellipsisFontSize,
+                weight: .regular
+            ),
             color: NSColor.white.withAlphaComponent(0.72),
             in: bounds
         )
@@ -919,14 +938,13 @@ private final class HeightDisplayView: NSView {
         switch snapshot.link {
         case .ready: return nil
         case .bluetoothOff: return "Bluetooth off"
-        case .unauthorized: return "Permission denied"
+        case .unauthorized: return "Bluetooth permission denied"
         case .searching: return "Searching…"
         case .connecting: return "Connecting…"
         }
     }
 
     private var digits: String {
-        if problemText != nil { return "--" }
         if let height = snapshot.heightCM { return "\(height)" }
         return "--"
     }
@@ -935,7 +953,9 @@ private final class HeightDisplayView: NSView {
         problemText == nil && snapshot.heightCM != nil
     }
 
-    private var secondaryText: String? {
+    /// A message takes the digits' place rather than being squeezed under
+    /// them, so it can wrap to two legible lines inside the display.
+    private var messageText: String? {
         if let problemText { return problemText }
         if snapshot.activity == .waking && snapshot.heightCM == nil {
             return "Waking…"
@@ -946,107 +966,83 @@ private final class HeightDisplayView: NSView {
     override func draw(_ dirtyRect: NSRect) {
         let problem = problemText
         let dimmed = !snapshot.isLive || problem != nil
-        let secondary = secondaryText
-        let secondaryHeight: CGFloat = secondary == nil ? 0 : 12
-        let stackHeight = 40 + (secondary == nil ? 0 : 2 + secondaryHeight)
-        let top = floor((bounds.height - stackHeight) / 2)
-        let digitTop = top
-
         let digitOpacity: CGFloat = snapshot.displayVisible
             ? (dimmed ? 0.28 : 1)
             : 0
-        let digitWidth = SevenSegment.width(for: digits)
-        let cmText = "cm"
-        let cmFont = NSFont.systemFont(ofSize: 8, weight: .regular)
-        let cmWidth = (cmText as NSString).size(withAttributes: [.font: cmFont]).width
-        let direction = problem == nil ? snapshot.movement : nil
-        let directionFont = NSFont.systemFont(ofSize: 9, weight: .semibold)
-        let directionWidth = direction == nil
-            ? 0
-            : ("▲" as NSString).size(withAttributes: [.font: directionFont]).width
 
-        // Alone, the digit row is right-aligned. With a message, both are
-        // centred in the display area, as in the reference renders.
-        let secondaryFont = NSFont.systemFont(ofSize: 8, weight: .regular)
-        let rowWidth = digitWidth
-            + (showCM ? cmWidth + 3 : 0)
-            + (direction == nil ? 0 : directionWidth + 3)
-        let groupWidth = secondary == nil ? rowWidth : bounds.width
-
-        var right = bounds.maxX - (groupWidth - rowWidth) / 2
-        if let direction {
-            let x = right - directionWidth
-            drawCentered(
-                direction == .up ? "▲" : "▼",
-                font: directionFont,
-                color: NSColor.white.withAlphaComponent(0.85),
-                in: NSRect(x: x, y: digitTop + 23.5, width: directionWidth, height: 12)
+        if let messageText {
+            drawMessage(
+                messageText,
+                color: NSColor.white.withAlphaComponent(problem == nil ? 0.55 : 0.72)
             )
-            right = x - 3
-        }
-        if showCM {
-            let x = right - cmWidth
-            drawCentered(
-                cmText,
-                font: cmFont,
-                color: NSColor.white.withAlphaComponent(snapshot.isLive ? 0.6 : 0.28),
-                in: NSRect(x: x, y: digitTop + 27, width: cmWidth, height: 10)
-            )
-            right = x - 3
+            return
         }
 
-        let digitOrigin = NSPoint(x: right - digitWidth, y: digitTop)
         if digitOpacity > 0 {
             SevenSegment.draw(
                 text: digits,
-                origin: digitOrigin,
+                origin: NSPoint(
+                    x: PanelLayout.digitOriginX(characterCount: digits.count),
+                    y: 0
+                ),
+                digitWidth: PanelLayout.digitWidth,
+                digitHeight: PanelLayout.digitHeight,
+                spacing: PanelLayout.digitSpacing,
                 litOpacity: digitOpacity,
                 glow: !dimmed
             )
         }
 
-        if let secondary {
-            let color = NSColor.white.withAlphaComponent(problem == nil ? 0.55 : 0.72)
-            drawFittedText(
-                secondary,
-                font: secondaryFont,
-                color: color,
-                in: NSRect(
-                    x: bounds.maxX - groupWidth,
-                    y: digitTop + 42,
-                    width: groupWidth,
-                    height: 11
-                )
+        if let direction = snapshot.movement {
+            drawCentered(
+                direction == .up ? "▲" : "▼",
+                font: NSFont.systemFont(
+                    ofSize: PanelLayout.directionFontSize,
+                    weight: .semibold,
+                    width: .condensed
+                ),
+                color: NSColor.white.withAlphaComponent(0.85),
+                in: PanelLayout.directionLocalRect
+            )
+        }
+
+        if showCM {
+            drawCentered(
+                "cm",
+                font: NSFont.systemFont(
+                    ofSize: PanelLayout.cmFontSize,
+                    weight: .regular,
+                    width: .condensed
+                ),
+                color: NSColor.white.withAlphaComponent(snapshot.isLive ? 0.6 : 0.28),
+                in: PanelLayout.cmLocalRect
             )
         }
     }
 
-    private func drawFittedText(
-        _ text: String,
-        font: NSFont,
-        color: NSColor,
-        in rect: NSRect
-    ) {
-        var size = (text as NSString).size(withAttributes: [.font: font])
-        var useFont = font
-        if size.width > rect.width {
-            let scale = max(0.55, rect.width / size.width)
-            useFont = NSFont.systemFont(ofSize: font.pointSize * scale, weight: .regular)
-            size = (text as NSString).size(withAttributes: [.font: useFont])
+    private func drawMessage(_ text: String, color: NSColor) {
+        let layout = PanelLayout.messageLayout(for: text)
+        let rect = PanelLayout.messageLocalRect
+        let totalHeight = CGFloat(layout.lines.count) * PanelLayout.messageLineHeight
+        var y = rect.minY + (rect.height - totalHeight) / 2
+
+        for line in layout.lines {
+            let size = (line as NSString).size(withAttributes: [.font: layout.font])
+            let drawRect = NSRect(
+                x: rect.minX + (rect.width - size.width) / 2,
+                y: y + (PanelLayout.messageLineHeight - size.height) / 2,
+                width: size.width,
+                height: size.height
+            )
+            (line as NSString).draw(
+                in: drawRect,
+                withAttributes: [
+                    .font: layout.font,
+                    .foregroundColor: color,
+                ]
+            )
+            y += PanelLayout.messageLineHeight
         }
-        let drawRect = NSRect(
-            x: rect.minX + (rect.width - size.width) / 2,
-            y: rect.minY + (rect.height - size.height) / 2,
-            width: size.width,
-            height: size.height
-        )
-        (text as NSString).draw(
-            in: drawRect,
-            withAttributes: [
-                .font: useFont,
-                .foregroundColor: color,
-            ]
-        )
     }
 }
 

@@ -92,7 +92,38 @@ enum Screenshots {
                     presets: [1: 75, 2: 97, 3: 110, 4: 84]
                 )
             ),
+            (
+                "7-long-message.png",
+                PanelSnapshot(
+                    link: .ready,
+                    heightCM: 84,
+                    isLive: true,
+                    movement: nil,
+                    activity: .idle,
+                    message: "Move took longer than 30 seconds",
+                    presets: [1: 75, 2: 97, 3: 110, 4: 84]
+                )
+            ),
+            (
+                "8-three-digits.png",
+                PanelSnapshot(
+                    link: .ready,
+                    heightCM: 112,
+                    isLive: true,
+                    movement: .up,
+                    activity: .holding(.up),
+                    message: nil,
+                    presets: [1: 75, 2: 104, 3: 112, 4: 84]
+                )
+            ),
         ]
+
+        let margin: CGFloat = 20
+        let canvasSize = NSSize(
+            width: PanelLayout.rootSize.width + 2 * margin,
+            height: PanelLayout.rootSize.height + 2 * margin
+        )
+        let scale: CGFloat = 2
 
         for (name, snapshot) in cases {
             let model = PanelModel(
@@ -105,17 +136,22 @@ enum Screenshots {
                 quit: {}
             )
             let canvas = ScreenshotCanvasView(
-                frame: NSRect(x: 0, y: 0, width: 540, height: 160)
+                frame: NSRect(origin: .zero, size: canvasSize)
             )
             let panel = PanelView(model: model, renderForSnapshot: true)
-            panel.frame = NSRect(x: 20, y: 20, width: 500, height: 120)
+            panel.frame = NSRect(
+                x: margin,
+                y: margin,
+                width: PanelLayout.rootSize.width,
+                height: PanelLayout.rootSize.height
+            )
             canvas.addSubview(panel)
             canvas.layoutSubtreeIfNeeded()
 
             guard let representation = NSBitmapImageRep(
                 bitmapDataPlanes: nil,
-                pixelsWide: 1080,
-                pixelsHigh: 320,
+                pixelsWide: Int(canvasSize.width * scale),
+                pixelsHigh: Int(canvasSize.height * scale),
                 bitsPerSample: 8,
                 samplesPerPixel: 4,
                 hasAlpha: true,
@@ -127,7 +163,7 @@ enum Screenshots {
                 fputs("Could not allocate \(name)\n", stderr)
                 continue
             }
-            representation.size = NSSize(width: 540, height: 160)
+            representation.size = canvasSize
             canvas.cacheDisplay(in: canvas.bounds, to: representation)
 
             guard let data = representation.representation(using: .png, properties: [:]) else {

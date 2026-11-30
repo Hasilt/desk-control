@@ -2,18 +2,12 @@ import AppKit
 
 /// Draws the small seven-segment characters itself, without a font.
 enum SevenSegment {
-    static let digitWidth: CGFloat = 24
-    static let digitHeight: CGFloat = 40
-    static let spacing: CGFloat = 4
-
-    static func width(for text: String) -> CGFloat {
-        guard !text.isEmpty else { return 0 }
-        return CGFloat(text.count) * digitWidth + CGFloat(text.count - 1) * spacing
-    }
-
     static func draw(
         text: String,
         origin: NSPoint,
+        digitWidth: CGFloat,
+        digitHeight: CGFloat,
+        spacing: CGFloat,
         litOpacity: CGFloat,
         glow: Bool
     ) {

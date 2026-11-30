@@ -52,7 +52,7 @@ enum UISelfTest {
         model.panelDidOpen()
 
         let view = PanelView(model: model)
-        let size = NSSize(width: 500, height: 120)
+        let size = PanelLayout.rootSize
         let window = NSWindow(
             contentRect: NSRect(origin: .zero, size: size),
             styleMask: [.borderless],
@@ -151,8 +151,181 @@ enum UISelfTest {
             model: model
         )
 
+        failures += checkPanelPlacement()
+        failures += checkMessageLayout()
+        failures += checkReopenDuringClose()
+
         window.orderOut(nil)
         return failures == 0 ? 0 : 1
+    }
+
+    private static func checkPanelPlacement() -> Int {
+        var failures = 0
+        let size = PanelLayout.rootSize
+
+        let visible = NSRect(x: 0, y: 0, width: 1440, height: 900)
+        let status = NSRect(x: 710, y: 900, width: 24, height: 24)
+        let frame = PanelLayout.windowFrame(
+            statusFrame: status,
+            visibleFrame: visible,
+            windowSize: size
+        )
+        if frame.maxY != 900 {
+            print("FAIL placement flush: top \(frame.maxY), expected 900")
+            failures += 1
+        }
+        if abs(frame.midX - status.midX) > 0.001 {
+            print("FAIL placement centred: midX \(frame.midX), expected \(status.midX)")
+            failures += 1
+        }
+
+        let atLeft = PanelLayout.windowFrame(
+            statusFrame: NSRect(x: 0, y: 900, width: 24, height: 24),
+            visibleFrame: visible,
+            windowSize: size
+        )
+        if atLeft.minX != visible.minX {
+            print("FAIL placement left clamp: minX \(atLeft.minX)")
+            failures += 1
+        }
+
+        let atRight = PanelLayout.windowFrame(
+            statusFrame: NSRect(x: 1416, y: 900, width: 24, height: 24),
+            visibleFrame: visible,
+            windowSize: size
+        )
+        if atRight.maxX != visible.maxX {
+            print("FAIL placement right clamp: maxX \(atRight.maxX)")
+            failures += 1
+        }
+
+        let secondVisible = NSRect(x: -1920, y: -120, width: 1920, height: 1200)
+        let secondStatus = NSRect(x: -1910, y: 1070, width: 24, height: 24)
+        let second = PanelLayout.windowFrame(
+            statusFrame: secondStatus,
+            visibleFrame: secondVisible,
+            windowSize: size
+        )
+        if second.maxY != 1070 {
+            print("FAIL placement negative screen: top \(second.maxY), expected 1070")
+            failures += 1
+        }
+        if second.minX != secondVisible.minX {
+            print("FAIL placement negative screen left clamp: minX \(second.minX)")
+            failures += 1
+        }
+        let secondRight = PanelLayout.windowFrame(
+            statusFrame: NSRect(x: -24, y: 1070, width: 24, height: 24),
+            visibleFrame: secondVisible,
+            windowSize: size
+        )
+        if secondRight.maxX != secondVisible.maxX {
+            print("FAIL placement negative screen right clamp: maxX \(secondRight.maxX)")
+            failures += 1
+        }
+
+        if failures == 0 {
+            print("PASS panel placement (flush, both edges, negative origin)")
+        }
+        return failures
+    }
+
+    private static func checkMessageLayout() -> Int {
+        var failures = 0
+        let messages = [
+            "Desk reported an invalid height",
+            "Bluetooth permission denied",
+            "Move took longer than 30 seconds",
+        ]
+
+        for message in messages {
+            let layout = PanelLayout.messageLayout(for: message)
+            let width = PanelLayout.messageLocalRect.width
+            let tooWide = layout.lines.contains {
+                ($0 as NSString).size(withAttributes: [.font: layout.font]).width > width + 0.01
+            }
+            if layout.font.pointSize < PanelLayout.messageMinFontSize {
+                print("FAIL message layout \(message): font \(layout.font.pointSize)")
+                failures += 1
+            }
+            if layout.lines.count > 2 {
+                print("FAIL message layout \(message): \(layout.lines.count) lines")
+                failures += 1
+            }
+            if tooWide {
+                print("FAIL message layout \(message): a line is wider than the display")
+                failures += 1
+            }
+            if PanelLayout.messageLocalRect.minY < PanelLayout.ellipsisHeight {
+                print("FAIL message layout \(message): overlaps the ellipsis")
+                failures += 1
+            }
+        }
+
+        if failures == 0 {
+            print("PASS message layout (three long messages, two lines, 8 pt or more)")
+        }
+        return failures
+    }
+
+    private static func checkReopenDuringClose() -> Int {
+        let recorder = UISelfTestRecorder()
+        let model = PanelModel(
+            snapshot: PanelSnapshot(
+                link: .ready,
+                heightCM: 84,
+                isLive: true,
+                movement: nil,
+                activity: .idle,
+                message: nil,
+                presets: [1: 75, 2: 97, 3: 110, 4: 84]
+            ),
+            preset: { recorder.events.append(.slot($0)) },
+            save: { _ in false },
+            holdBegan: { _ in },
+            holdEnded: { recorder.events.append(.holdEnded) },
+            stop: {},
+            quit: {}
+        )
+        let anchor = PanelAnchor(
+            statusFrame: NSRect(x: 1000, y: 900, width: 24, height: 24),
+            screen: NSScreen.main
+        )
+        let controller = PanelController(model: model, anchorProvider: { anchor })
+        controller.onOpen = { model.panelDidOpen() }
+        controller.onClose = {
+            model.panelWillClose()
+            model.endHold()
+        }
+
+        controller.open()
+        pump(0.05)
+        controller.close()
+        pump(0.05)
+        controller.toggle()
+        pump(0.4)
+
+        let visible = controller.isPanelVisible
+        let atRest = abs(controller.panelContentOffset) < 0.001
+        if !visible || !atRest {
+            print(
+                "FAIL reopen during close: visible \(visible), "
+                    + "offset \(controller.panelContentOffset)"
+            )
+            controller.close()
+            pump(0.4)
+            return 1
+        }
+
+        controller.close()
+        pump(0.4)
+        if controller.isPanelVisible {
+            print("FAIL close after reopen: panel is still visible")
+            return 1
+        }
+
+        print("PASS reopen during close (panel stays visible, then closes)")
+        return 0
     }
 
     private static func checkFlat(
@@ -467,7 +640,7 @@ enum UISelfTest {
         }
 
         window.contentView = view
-        view.frame = NSRect(origin: .zero, size: NSSize(width: 500, height: 120))
+        view.frame = NSRect(origin: .zero, size: PanelLayout.rootSize)
         model.panelDidOpen()
         window.makeKey()
         pump(0.12)
