@@ -11,13 +11,16 @@ Not in version 1: sit/stand reminders, global keyboard shortcuts, a command-line
 interface for users, Shortcuts actions. The control code must not block adding
 these later.
 
-## Known and unknown
+## Desk behaviour (from step 0, details in `docs/protocol.md`)
 
-- The phone app is "Stand Up Please" on Android. TiMOTION lists the TWD1
-  Bluetooth dongle as working with it. The dongle model on this desk is not yet
-  confirmed.
-- No public description of the Bluetooth protocol was found in an initial search.
-- Xcode 27, Swift 6.4 and `adb` are installed. `jadx` is not.
+- Advertises as `stand UP- XXXX`; uses protocol 1 over Nordic UART.
+- An idle desk sends nothing. A stop frame wakes it without moving it.
+- While awake it reports status and height (whole cm) about every 100 ms.
+- A single up command moves it briefly, then it stops by itself (about 1.35 s).
+- Move-to-height stops at the target by itself when commands keep arriving.
+- After a stop frame during an up move it travels about 2 cm more (about 0.6 s).
+- Not yet known: whether a move-to-height move ends promptly when commands stop
+  or a stop frame is sent.
 
 ## Step 0: protocol discovery (gate)
 
@@ -56,7 +59,8 @@ fake desk.
 
 The menu bar icon opens a panel with:
 
-- connection status and current height
+- connection status and current height (opening the panel sends stop to wake the
+  desk; until it answers, the last known height is shown as such)
 - Up and Down buttons that move the desk while held
 - Sit and Stand preset buttons, each with "save current height"
 - a Stop button while the desk is moving
@@ -65,7 +69,12 @@ The icon shows when the desk is moving.
 
 ## Presets
 
-Stored on the Mac. Presets stored on the desk, if any, are never overwritten.
+Stored on the Mac in whole cm. A preset move repeats the desk's move-to-height
+command every 100 ms until the desk reports it has stopped at the target.
+Presets stored on the desk are never overwritten.
+
+Hold-to-move repeats up or down every 100 ms and sends stop three times on
+release.
 
 ## Movement safety
 
@@ -75,12 +84,20 @@ and the link is up) when:
 - a held button is released, or the panel closes during hold-to-move
 - Stop is pressed
 - the Bluetooth link drops
-- the height stops changing during a move (threshold set from step 0 timings)
+- the desk does not start moving within 3 seconds of the first command
+- the height does not change for 1.5 seconds while the desk reports moving
+- no reading arrives for 0.5 seconds during a move
+- the desk reports any status other than stopped, up or down, or moves against
+  the requested direction
 - the Mac goes to sleep or the app quits
 - any single move exceeds 30 seconds
 
 A preset move continues if the panel closes. A stalled move is never retried.
 Collision protection is the desk's own.
+
+Before preset moves are built into the app, test on the real desk that a
+move-to-height move ends promptly when commands stop and when stop is sent. If it
+does not, return to this design.
 
 ## Errors
 

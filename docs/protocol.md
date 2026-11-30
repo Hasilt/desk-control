@@ -355,13 +355,23 @@ Desk idle for 30 s, then up frames every 100 ms for 2 s, then three stops.
 - Last up at 66672 ms, first stop at 66774 ms, status `40` at 67344 ms: about
   0.6 s and 2 cm of further travel after the stop.
 
+### Go-to test (2026-11-30)
+
+Idle desk, three stop frames, then move-to-height 84 cm every 100 ms from 89 cm.
+
+- **A stop frame wakes the desk** and it reports height without moving; first
+  frame 0.41 s after the first stop.
+- Status `41` 0.24 s after the first move frame. Height reached 84 cm after about
+  1.8 s; status returned to `40` about 0.6 s later, at 2.4 s.
+- The desk stayed at 84 cm while move frames continued. **It stops at the target
+  by itself**, with 0 cm error in this one trial.
+- Down movement works.
+
 ## Open questions
 
-1. Does a stop frame alone wake the desk so it reports height without moving?
-2. Does a move-to-height command stop at the target by itself, how accurately,
-   and what happens if its frames stop part way?
-3. Does down behave like up? (Not yet sent.)
-4. Which error flags occur on this desk, and how are they cleared?
-5. Can the phone app and the Mac connect at the same time, or must the phone app
+1. If move-to-height frames stop part way (or a stop is sent), does the desk stop
+   promptly or carry on to the target?
+2. Which error statuses occur on this desk, and how are they cleared?
+3. Can the phone app and the Mac connect at the same time, or must the phone app
    be closed?
-6. What do the other protocol 1 status bits and the third byte mean?
+4. What do the other protocol 1 status bits and the third byte mean?
