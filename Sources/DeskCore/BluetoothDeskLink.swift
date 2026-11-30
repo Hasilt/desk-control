@@ -96,6 +96,18 @@ public final class BluetoothDeskLink: NSObject, DeskLink {
         _ = error
         recover()
     }
+
+    private func handleConnectionFailure(_ peripheral: CBPeripheral) {
+        let action = BluetoothLinkPolicy.connectionFailureAction(
+            isCurrentPeripheral: peripheral === self.peripheral,
+            peripheralState: BluetoothLinkPolicy.PeripheralState(peripheral.state),
+            centralState: BluetoothLinkPolicy.CentralState(central.state),
+            linkState: state
+        )
+        guard action == .recover else { return }
+        clearConnection()
+        recover()
+    }
 }
 
 // MARK: - CBCentralManagerDelegate
@@ -152,10 +164,7 @@ extension BluetoothDeskLink: @preconcurrency CBCentralManagerDelegate {
         didFailToConnect peripheral: CBPeripheral,
         error: Error?
     ) {
-        if peripheral === self.peripheral {
-            self.peripheral = nil
-        }
-        failure(error, "connect")
+        handleConnectionFailure(peripheral)
     }
 
     public func centralManager(
@@ -163,12 +172,19 @@ extension BluetoothDeskLink: @preconcurrency CBCentralManagerDelegate {
         didDisconnectPeripheral peripheral: CBPeripheral,
         error: Error?
     ) {
-        if peripheral === self.peripheral {
-            clearConnection()
+        handleConnectionFailure(peripheral)
+    }
+}
+
+private extension BluetoothLinkPolicy.PeripheralState {
+    init(_ state: CBPeripheralState) {
+        switch state {
+        case .disconnected: self = .disconnected
+        case .connecting: self = .connecting
+        case .connected: self = .connected
+        case .disconnecting: self = .disconnecting
+        @unknown default: self = .disconnected
         }
-        guard started else { return }
-        setState(.searching)
-        startScan()
     }
 }
 
