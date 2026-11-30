@@ -1,0 +1,368 @@
+Scanning...
+Connecting to stand UP- XXXX...
+Connected.
+Subscribed.
+Sending stop x3 to wake the desk; no movement.
++481 ms  sent stop
++588 ms  sent stop
++695 ms  sent stop
++901 ms  status=40 height=93 cm
++991 ms  status=40 height=93 cm
++1081 ms  status=40 height=93 cm
++1200 ms  status=40 height=93 cm
++1291 ms  status=40 height=93 cm
++1410 ms  status=40 height=93 cm
++1501 ms  status=40 height=93 cm
++1590 ms  status=40 height=93 cm
++1710 ms  status=40 height=93 cm
++1801 ms  status=40 height=93 cm
++1891 ms  status=40 height=93 cm
++2010 ms  status=40 height=93 cm
++2101 ms  status=40 height=93 cm
++2221 ms  status=40 height=93 cm
++2310 ms  status=40 height=93 cm
++2431 ms  status=40 height=93 cm
++2521 ms  status=40 height=93 cm
++2610 ms  status=40 height=93 cm
++2730 ms  status=40 height=93 cm
+Wake reading: stopped, 93 cm.
+
+=== Trial 1/6: down target 87 lead 2 stop ===
++2821 ms  status=40 height=93 cm
++2910 ms  status=40 height=93 cm
++3030 ms  status=40 height=93 cm
++3121 ms  status=40 height=93 cm
++3241 ms  status=40 height=93 cm
++3331 ms  status=40 height=93 cm
++3421 ms  status=40 height=93 cm
++3540 ms  status=40 height=93 cm
++3631 ms  status=40 height=93 cm
++3751 ms  status=40 height=93 cm
++3840 ms  status=40 height=93 cm
++3930 ms  status=40 height=93 cm
++4051 ms  status=40 height=93 cm
++4140 ms  status=40 height=93 cm
++4261 ms  status=40 height=93 cm
++4351 ms  status=40 height=93 cm
++4440 ms  status=40 height=93 cm
++4560 ms  status=40 height=93 cm
++4651 ms  status=40 height=93 cm
++4740 ms  status=40 height=93 cm
++4861 ms  status=40 height=93 cm
++4951 ms  status=40 height=93 cm
++5071 ms  status=40 height=93 cm
++5161 ms  status=40 height=93 cm
++5251 ms  status=40 height=93 cm
++5371 ms  status=40 height=93 cm
++5461 ms  status=40 height=93 cm
++5581 ms  status=40 height=93 cm
++5671 ms  status=40 height=93 cm
++5760 ms  status=40 height=93 cm
++5880 ms  status=40 height=93 cm
++5945 ms  sent stop
++5973 ms  status=40 height=93 cm
++6091 ms  status=40 height=93 cm
++6182 ms  status=40 height=93 cm
++6271 ms  status=40 height=93 cm
++6391 ms  status=40 height=93 cm
+Start height 93 cm; send down until 89 cm.
++6470 ms  sent down
++6482 ms  status=40 height=93 cm
++6578 ms  sent down
++6631 ms  status=40 height=93 cm
++6687 ms  sent down
++6692 ms  status=41 height=93 cm
++6781 ms  status=41 height=93 cm
++6795 ms  sent down
++6901 ms  status=41 height=93 cm
++6904 ms  sent down
++6991 ms  status=41 height=93 cm
++7011 ms  sent down
++7081 ms  status=41 height=92 cm
++7120 ms  sent down
++7201 ms  status=41 height=92 cm
++7228 ms  sent down
++7291 ms  status=41 height=92 cm
++7337 ms  sent down
++7410 ms  status=41 height=92 cm
++7445 ms  sent down
++7501 ms  status=41 height=91 cm
++7553 ms  sent down
++7621 ms  status=41 height=91 cm
++7661 ms  sent down
++7711 ms  status=41 height=90 cm
++7771 ms  sent down
++7802 ms  status=41 height=90 cm
++7878 ms  sent down
++7921 ms  status=41 height=90 cm
++7987 ms  sent down
++8012 ms  status=41 height=89 cm
+Sending ended at 89 cm; sending stop x3.
++8013 ms  sent stop
++8120 ms  sent stop
++8132 ms  status=41 height=89 cm
++8221 ms  status=41 height=88 cm
++8228 ms  sent stop
++8310 ms  status=41 height=88 cm
++8431 ms  status=41 height=88 cm
++8521 ms  status=41 height=88 cm
++8610 ms  status=40 height=88 cm
++8731 ms  status=40 height=88 cm
++8821 ms  status=40 height=88 cm
++8941 ms  status=40 height=88 cm
++9031 ms  status=40 height=88 cm
++9121 ms  status=40 height=88 cm
++9240 ms  status=40 height=88 cm
++9331 ms  status=40 height=88 cm
++9451 ms  status=40 height=88 cm
++9540 ms  status=40 height=88 cm
++9631 ms  status=40 height=88 cm
++9751 ms  status=40 height=88 cm
++9840 ms  status=40 height=88 cm
++9931 ms  status=40 height=88 cm
++10051 ms  status=40 height=88 cm
++10141 ms  status=40 height=88 cm
+Trial 1 done: final 88 cm, final-target 1 cm, travel after send -1 cm, first 40 after last move 623 ms.
+
+=== Trial 2/6: up target 91 lead 2 stop ===
++10291 ms  status=40 height=88 cm
++10351 ms  status=40 height=88 cm
++10440 ms  status=40 height=88 cm
++10561 ms  status=40 height=88 cm
++10651 ms  status=40 height=88 cm
++10771 ms  status=40 height=88 cm
++10861 ms  status=40 height=88 cm
++10951 ms  status=40 height=88 cm
++11071 ms  status=40 height=88 cm
++11161 ms  status=40 height=88 cm
++11281 ms  status=40 height=88 cm
++11371 ms  status=40 height=88 cm
++11461 ms  status=40 height=88 cm
++11581 ms  status=40 height=88 cm
++11671 ms  status=40 height=88 cm
++11791 ms  status=40 height=88 cm
++11881 ms  status=40 height=88 cm
++11971 ms  status=40 height=88 cm
++12091 ms  status=40 height=88 cm
++12181 ms  status=40 height=88 cm
++12271 ms  status=40 height=88 cm
++12391 ms  status=40 height=88 cm
++12481 ms  status=40 height=88 cm
++12601 ms  status=40 height=88 cm
++12691 ms  status=40 height=88 cm
++12781 ms  status=40 height=88 cm
++12901 ms  status=40 height=88 cm
++12991 ms  status=40 height=88 cm
++13110 ms  status=40 height=88 cm
++13201 ms  status=40 height=88 cm
++13287 ms  sent stop
++13292 ms  status=40 height=88 cm
++13441 ms  status=40 height=88 cm
++13503 ms  status=40 height=88 cm
++13621 ms  status=40 height=88 cm
++13711 ms  status=40 height=88 cm
++13801 ms  status=40 height=88 cm
+Start height 88 cm; send up until 89 cm.
++13811 ms  sent up
++13920 ms  sent up
++13921 ms  status=40 height=88 cm
++14011 ms  status=42 height=88 cm
++14028 ms  sent up
++14137 ms  sent up
++14142 ms  status=42 height=88 cm
++14221 ms  status=42 height=88 cm
++14247 ms  sent up
++14311 ms  status=42 height=88 cm
++14353 ms  sent up
++14431 ms  status=42 height=88 cm
++14461 ms  sent up
++14551 ms  status=42 height=88 cm
++14570 ms  sent up
++14611 ms  status=42 height=88 cm
++14680 ms  sent up
++14731 ms  status=42 height=89 cm
+Sending ended at 89 cm; sending stop x3.
++14731 ms  sent stop
++14823 ms  status=42 height=89 cm
++14841 ms  sent stop
++14941 ms  status=42 height=90 cm
++14947 ms  sent stop
++15031 ms  status=42 height=90 cm
++15121 ms  status=42 height=90 cm
++15241 ms  status=42 height=90 cm
++15331 ms  status=40 height=90 cm
++15451 ms  status=40 height=90 cm
++15541 ms  status=40 height=90 cm
++15631 ms  status=40 height=90 cm
++15751 ms  status=40 height=90 cm
++15841 ms  status=40 height=90 cm
++15961 ms  status=40 height=90 cm
++16051 ms  status=40 height=90 cm
++16141 ms  status=40 height=90 cm
++16261 ms  status=40 height=90 cm
++16351 ms  status=40 height=90 cm
++16441 ms  status=40 height=90 cm
++16591 ms  status=40 height=90 cm
++16651 ms  status=40 height=90 cm
++16771 ms  status=40 height=90 cm
++16861 ms  status=40 height=90 cm
+Trial 2 done: final 90 cm, final-target -1 cm, travel after send 1 cm, first 40 after last move 650 ms.
+
+=== Trial 3/6: down target 86 lead 1 stop ===
++16951 ms  status=40 height=90 cm
++17071 ms  status=40 height=90 cm
++17161 ms  status=40 height=90 cm
++17281 ms  status=40 height=90 cm
++17371 ms  status=40 height=90 cm
++17461 ms  status=40 height=90 cm
++17581 ms  status=40 height=90 cm
++17671 ms  status=40 height=90 cm
++17791 ms  status=40 height=90 cm
++17881 ms  status=40 height=90 cm
++17971 ms  status=40 height=90 cm
++18091 ms  status=40 height=90 cm
++18180 ms  status=40 height=90 cm
++18301 ms  status=40 height=90 cm
++18391 ms  status=40 height=90 cm
++18481 ms  status=40 height=90 cm
++18601 ms  status=40 height=90 cm
++18691 ms  status=40 height=90 cm
++18781 ms  status=40 height=90 cm
++18901 ms  status=40 height=90 cm
++18991 ms  status=40 height=90 cm
++19111 ms  status=40 height=90 cm
++19201 ms  status=40 height=90 cm
++19291 ms  status=40 height=90 cm
++19411 ms  status=40 height=90 cm
++19503 ms  status=40 height=90 cm
++19621 ms  status=40 height=90 cm
++19711 ms  status=40 height=90 cm
++19801 ms  status=40 height=90 cm
++19921 ms  status=40 height=90 cm
++20009 ms  sent stop
++20011 ms  status=40 height=90 cm
++20131 ms  status=40 height=90 cm
++20252 ms  status=40 height=90 cm
++20311 ms  status=40 height=90 cm
++20431 ms  status=40 height=90 cm
++20521 ms  status=40 height=90 cm
+Start height 90 cm; send down until 87 cm.
++20533 ms  sent down
++20641 ms  status=40 height=90 cm
++20642 ms  sent down
++20731 ms  status=41 height=90 cm
++20750 ms  sent down
++20821 ms  status=41 height=90 cm
++20856 ms  sent down
++20941 ms  status=41 height=90 cm
++20963 ms  sent down
++21031 ms  status=41 height=90 cm
++21070 ms  sent down
++21121 ms  status=41 height=90 cm
++21178 ms  sent down
++21241 ms  status=41 height=90 cm
++21287 ms  sent down
++21331 ms  status=41 height=89 cm
++21396 ms  sent down
++21451 ms  status=41 height=89 cm
++21503 ms  sent down
++21541 ms  status=41 height=89 cm
++21611 ms  sent down
++21661 ms  status=41 height=88 cm
++21720 ms  sent down
++21751 ms  status=41 height=88 cm
++21830 ms  sent down
++21871 ms  status=41 height=87 cm
+Sending ended at 87 cm; sending stop x3.
++21871 ms  sent stop
++21961 ms  status=41 height=87 cm
++21978 ms  sent stop
++22051 ms  status=41 height=87 cm
++22087 ms  sent stop
++22141 ms  status=41 height=86 cm
++22261 ms  status=41 height=86 cm
++22351 ms  status=41 height=86 cm
++22471 ms  status=40 height=86 cm
++22561 ms  status=40 height=86 cm
++22651 ms  status=40 height=86 cm
++22771 ms  status=40 height=86 cm
++22864 ms  status=40 height=86 cm
++22981 ms  status=40 height=86 cm
++23071 ms  status=40 height=86 cm
++23161 ms  status=40 height=86 cm
++23281 ms  status=40 height=86 cm
++23401 ms  status=40 height=86 cm
++23521 ms  status=40 height=86 cm
++23581 ms  status=40 height=86 cm
++23671 ms  status=40 height=86 cm
++23791 ms  status=40 height=86 cm
++23881 ms  status=40 height=86 cm
++23971 ms  status=40 height=86 cm
+Trial 3 done: final 86 cm, final-target 0 cm, travel after send -1 cm, first 40 after last move 640 ms.
+
+=== Trial 4/6: up target 90 lead 1 stop ===
++24092 ms  status=40 height=86 cm
++24181 ms  status=40 height=86 cm
++24301 ms  status=40 height=86 cm
++24451 ms  status=40 height=86 cm
++24481 ms  status=40 height=86 cm
++24601 ms  status=40 height=86 cm
++24691 ms  status=40 height=86 cm
++24811 ms  status=40 height=86 cm
++24901 ms  status=40 height=86 cm
++24991 ms  status=40 height=86 cm
++25111 ms  status=40 height=86 cm
++25201 ms  status=40 height=86 cm
++25321 ms  status=40 height=86 cm
++25411 ms  status=40 height=86 cm
++25501 ms  status=40 height=86 cm
++25621 ms  status=40 height=86 cm
++25711 ms  status=40 height=86 cm
++25801 ms  status=40 height=86 cm
++25921 ms  status=40 height=86 cm
++26011 ms  status=40 height=86 cm
++26131 ms  status=40 height=86 cm
++26221 ms  status=40 height=86 cm
++26311 ms  status=40 height=86 cm
++26431 ms  status=40 height=86 cm
++26551 ms  status=40 height=86 cm
++26641 ms  status=40 height=86 cm
++26731 ms  status=40 height=86 cm
++26821 ms  status=40 height=86 cm
++26941 ms  status=40 height=86 cm
++27031 ms  status=40 height=86 cm
++27120 ms  sent stop
++27151 ms  status=40 height=86 cm
++27241 ms  status=40 height=86 cm
++27331 ms  status=40 height=86 cm
++27451 ms  status=40 height=86 cm
++27541 ms  status=40 height=86 cm
+Start height 86 cm; send up until 89 cm.
++27646 ms  sent up
++27663 ms  status=40 height=86 cm
++27751 ms  status=40 height=86 cm
++27753 ms  sent up
++27841 ms  status=42 height=86 cm
++27861 ms  sent up
++27961 ms  status=42 height=86 cm
++27970 ms  sent up
++28051 ms  status=42 height=86 cm
++28078 ms  sent up
++28171 ms  status=42 height=86 cm
++28187 ms  sent up
++28261 ms  status=42 height=86 cm
++28295 ms  sent up
++28351 ms  status=42 height=86 cm
++28403 ms  sent up
++28471 ms  status=42 height=86 cm
++28501 ms  status=64 height=0 cm
++28501 ms  sent stop
++28601 ms  sent stop
++28701 ms  sent stop
+ABORT: height 0 cm outside 82 to 94 cm
+
+Trial results:
+  #  direction  target  lead  mode    start  send-end  final  final-target  travel-after  last-move-to-40
+  1  down           87     2  stop       93        89     88             1            -1           623 ms
+  2  up             91     2  stop       88        89     90            -1             1           650 ms
+  3  down           86     1  stop       90        87     86             0            -1           640 ms

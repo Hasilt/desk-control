@@ -399,6 +399,25 @@ not yet known.
 - **Do not rely on Ctrl-C in `deskprobe goto` or `interrupt`:** their abort paths
   send stop. Use the keypad.
 
+### Unattended coast test (2026-11-30)
+
+Log: `docs/research/2026-11-30-auto-test-run1.log`. Up/down every 100 ms, three
+stops when the threshold height was read.
+
+| Direction | Height when sending ended | Final | Coast | Stop lead used |
+|---|---|---|---|---|
+| down | 89 | 88 | 1 cm | 2 (1 cm short of target) |
+| up | 89 | 90 | 1 cm | 2 (1 cm short of target) |
+| down | 87 | 86 | 1 cm | 1 (on target) |
+
+- Status returned to `40` 0.62 to 0.65 s after the last move frame.
+- **A stop lead of 1 cm fits both directions** in these three trials.
+- In trial 4, about 0.86 s into an up move, one frame arrived with **status `64`
+  and height `0`**. The run aborted and sent stop. A passive listen afterwards
+  read status `40`, 88 cm. Cause unknown. The app's bit reading (`0x20`
+  unbalanced, `0x04` overheat, see the keypad research) is unconfirmed here.
+- The silent trials did not run.
+
 ## Open questions
 
 1. What, if anything, cancels a move-to-height move faster than going silent?
