@@ -122,3 +122,46 @@ function. `writeValue` still appears exactly once.
    after a move frame go through the stop frames; a lost link prints LINK LOST.
    The existing `upSent` flag (rename to `moveSent`) covers move frames. A signal
    during step 2 may exit without further writes.
+
+## Interrupt test (`deskprobe interrupt <name-substring> silent|stop`)
+
+Does a move-to-height move end promptly when cut off? Add as another
+`Nudge.Mode`; do not change how `nudge`, `wake` and `goto` behave. Allowed
+frames: `stop` and move-to-height (reuse the existing builder). `writeValue`
+still appears exactly once.
+
+1. Same interactive-terminal check. Any other second argument prints usage and
+   exits 2. Ready means subscribed with a writable characteristic; no idle wait.
+2. Flush typed input, prompt `Stand at the keypad. Press Enter to wake the desk
+   (no movement).` On Enter send `stop` three times, 100 ms apart, wait 2 s.
+3. Require a reading under 1 s old, status `0x40`, height 70 to 110 cm inclusive,
+   otherwise exit 1 without a move. If height is below 90 the target is height + 10
+   (UP), else height - 10 (DOWN).
+4. Flush typed input again and prompt, stating mode, direction, start and target,
+   and to check ABOVE for UP or UNDERNEATH for DOWN: Press Enter to move, Ctrl-C
+   to abort. End of input or no Enter within 60 s exits 1 without a move. After
+   Enter, send `stop` once, wait 0.5 s, and require again a reading under 1 s old,
+   status `0x40`, same height, otherwise exit 1 without a move.
+5. Send move-to-height every 100 ms for 1.5 s from the first move frame, at most
+   15 sends. Then interrupt:
+   - `silent`: write nothing.
+   - `stop`: send `stop` three times, 100 ms apart.
+   If the moving status for the chosen direction (`0x42` up, `0x41` down) was never
+   seen by then, send `stop` three times in either mode and report that.
+6. Observe for 8 s after the interruption.
+7. At any time from the first move frame to the end of observation, send `stop`
+   three times immediately and report the reason if: status is neither `0x40` nor
+   the chosen direction's moving status; height goes more than 1 cm the wrong way
+   from start; height passes the target by more than 2 cm; or, while sending move
+   frames and after movement was seen, no reading arrives for 0.5 s. After such an
+   abort send no more move frames.
+8. All existing Safety rules apply: signals and every exit after a move frame go
+   through the stop frames; a lost link prints LINK LOST. In `silent` mode the
+   only stop frames during observation are abort or exit ones.
+9. Log every reading and write from the first prompt's Enter onward. Before the
+   final exit stops, print: mode, direction, start, target, height at the last
+   move frame, final height, travel after the last move frame, time from the last
+   move frame to the first `0x40` after it (or "not seen"), abort reason if any,
+   and `Result: stopped short of target`, `Result: reached the target` (final
+   within 1 cm of target), or `Result: inconclusive`. "Stopped short" requires
+   latest status `0x40`, movement seen, no abort, and 3 cm or more remaining.
