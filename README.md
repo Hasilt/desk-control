@@ -48,6 +48,17 @@ newer protocol, which this app does not. The controller rules are covered by tes
 against a fake desk, and the protocol by experiments on the real one. The finished
 app has not yet had a full end-to-end check on hardware.
 
+## Download
+
+Get the DMG from the [releases page](https://github.com/Hasilt/desk-control/releases),
+open it and drag DeskControl to Applications. It is a universal build for Apple silicon and Intel;
+only Apple silicon has been tested.
+
+The app is **not signed with an Apple Developer ID or notarized**, so macOS blocks
+it the first time. Try to open it, then go to **System Settings > Privacy &
+Security** and choose **Open Anyway**. If you would rather not do that, build it
+from source.
+
 ## Build and run
 
 ```bash
@@ -101,6 +112,7 @@ and presets land within about 1 cm.
 swift test
 ./build/DeskControl.app/Contents/MacOS/DeskControl --ui-selftest
 ./build/DeskControl.app/Contents/MacOS/DeskControl --render-screenshots docs/screenshots
+./scripts/make-dmg.sh
 ```
 
 | Path | Contents |
@@ -122,3 +134,7 @@ By reading the vendor's Android app and confirming behaviour on a real desk, for
 interoperability. No vendor code or binaries are included here. The desk uses the
 Nordic UART service with short checksummed frames; see
 [docs/protocol.md](docs/protocol.md).
+
+## License
+
+[MIT](LICENSE)
