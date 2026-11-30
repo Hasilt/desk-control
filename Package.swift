@@ -19,6 +19,15 @@ let package = Package(
             dependencies: ["DeskCore"],
             exclude: ["Info.plist"]
         ),
+        .executableTarget(
+            name: "desk-e2e",
+            dependencies: ["DeskCore"],
+            exclude: ["Info.plist"],
+            linkerSettings: [.unsafeFlags([
+                "-Xlinker", "-sectcreate", "-Xlinker", "__TEXT",
+                "-Xlinker", "__info_plist", "-Xlinker", "Sources/desk-e2e/Info.plist",
+            ])]
+        ),
         .testTarget(name: "DeskCoreTests", dependencies: ["DeskCore"]),
     ]
 )

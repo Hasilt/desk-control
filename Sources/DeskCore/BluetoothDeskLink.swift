@@ -100,7 +100,7 @@ public final class BluetoothDeskLink: NSObject, DeskLink {
 
 // MARK: - CBCentralManagerDelegate
 
-extension BluetoothDeskLink: CBCentralManagerDelegate {
+extension BluetoothDeskLink: @preconcurrency CBCentralManagerDelegate {
     public func centralManagerDidUpdateState(_ central: CBCentralManager) {
         switch central.state {
         case .poweredOn:
@@ -173,7 +173,7 @@ extension BluetoothDeskLink: CBCentralManagerDelegate {
 
 // MARK: - CBPeripheralDelegate
 
-extension BluetoothDeskLink: CBPeripheralDelegate {
+extension BluetoothDeskLink: @preconcurrency CBPeripheralDelegate {
     public func peripheral(_ peripheral: CBPeripheral, didDiscoverServices error: Error?) {
         guard peripheral === self.peripheral else { return }
         guard error == nil,
