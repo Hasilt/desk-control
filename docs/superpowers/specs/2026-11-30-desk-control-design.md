@@ -5,7 +5,7 @@ A Mac menu bar app that adjusts a TiMOTION standing desk over Bluetooth.
 ## Scope
 
 In version 1: connection status, current height, hold-to-move up and down,
-Sit and Stand presets, Stop.
+four height presets, Stop.
 
 Not in version 1: sit/stand reminders, global keyboard shortcuts, a command-line
 interface for users, Shortcuts actions. The control code must not block adding
@@ -43,7 +43,9 @@ movement code if either is true:
 
 ## Structure
 
-Native Swift: SwiftUI `MenuBarExtra` and CoreBluetooth.
+Native Swift: an `NSStatusItem` that drops down a custom borderless `NSPanel`
+with SwiftUI content, and CoreBluetooth. (`MenuBarExtra`'s window cannot give the
+slanted shape or the drop animation.)
 
 | Unit | Job | Depends on |
 |---|---|---|
@@ -57,19 +59,44 @@ fake desk.
 
 ## Interface
 
-The menu bar icon opens a panel with:
+A glossy black panel styled after a desk keypad, with no brand name. It slides
+down from the menu bar icon, wider at the top than the bottom with slanted sides,
+about 440 x 80 points (to be tuned on screen). Everything is on one row:
 
-- connection status and current height (opening the panel sends stop to wake the
-  desk; until it answers, the last known height is shown as such)
-- Up and Down buttons that move the desk while held
-- Sit and Stand preset buttons, each with "save current height"
-- a Stop button while the desk is moving
+```
+▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔  menu bar
+╲                                                                 ⋯    ╱
+ ╲                                ╭─────╮ ╭─────╮     _               ╱
+  ╲     1 │ 2 │ 3 │ 4 │ S │ ■     │  ▲  │ │  ▼  │    |_| |_|         ╱
+   ╲                              ╰─────╯ ╰─────╯    |_|   | cm     ╱
+    ╲                              ▀▀▀▀▀   ▀▀▀▀▀                   ╱
+     ╲____________________________________________________________╱
+```
 
-The icon shows when the desk is moving.
+| Key | Action |
+|---|---|
+| `1` to `4` | Move to that saved height; hover shows it. An empty preset does nothing |
+| `S`, then `1` to `4` | Save the current height there; the display blinks. `S` cancels after 5 s. Disabled without a current reading |
+| `■` | Stop. Dim when idle, lit while moving. Any other key also stops a preset move |
+| up, down | Hold to move, release to stop |
+| `⋯` | Connection status and Quit |
+
+Up and down are the only raised keys: lighter than the panel, with a top
+highlight and shadow. A held key sinks and glows. Other keys are flat thin white
+lettering separated by thin dividers.
+
+Height is shown in large white segmented digits, whole centimetres. Opening the
+panel sends stop to wake the desk. Display states: dashes while waking with no
+known height, dimmed last known height until the desk answers, live height with a
+direction mark while moving, dashes with a short message for a problem.
+
+The menu bar icon shows the height and indicates when the desk is moving.
 
 ## Presets
 
-Stored on the Mac in whole cm. A preset move repeats the desk's move-to-height
+Four, stored on the Mac in whole cm. The keypad's own memories are separate: no
+way to read or recall them was found in this desk's protocol, and saving in one
+does not update the other. A preset move repeats the desk's move-to-height
 command every 100 ms until the desk reports it has stopped at the target.
 Presets stored on the desk are never overwritten.
 
@@ -101,7 +128,7 @@ does not, return to this design.
 
 ## Errors
 
-The panel names the problem (Bluetooth off, permission denied, desk not found,
+The panel's display area names the problem (Bluetooth off, permission denied, desk not found,
 disconnected) and disables movement until it is resolved. Reconnection is
 automatic.
 
@@ -113,4 +140,4 @@ Step 0 checks this.
 - `DeskProtocol`: unit tests against bytes taken from the app or the desk.
 - `DeskController`: tests against a fake desk covering every automatic stop.
 - Real desk, with the user watching: short nudges first, then release, Stop,
-  dropped connection and both presets.
+  dropped connection and presets.
