@@ -2,6 +2,19 @@ import AppKit
 import DeskCore
 import SwiftUI
 
+private struct UISelfTestHost: View {
+    @ObservedObject var model: PanelModel
+    var onKeyFrames: (([PanelKeyID: CGRect]) -> Void)?
+
+    var body: some View {
+        PanelView(
+            snapshot: model.snapshot,
+            actions: model.actions,
+            onKeyFrames: onKeyFrames
+        )
+    }
+}
+
 @MainActor
 private final class UISelfTestRecorder {
     enum Event: Equatable {
@@ -27,16 +40,6 @@ enum UISelfTest {
         application.setActivationPolicy(.accessory)
 
         let recorder = UISelfTestRecorder()
-        let actions = PanelActions(
-            activateSlot: { recorder.events.append(.slot($0)) },
-            toggleSave: { recorder.events.append(.save) },
-            holdBegan: { recorder.events.append(.holdBegan($0)) },
-            holdEnded: { recorder.events.append(.holdEnded) },
-            stop: { recorder.events.append(.stop) },
-            quit: { recorder.events.append(.quit) }
-        )
-
-        var frames: [PanelKeyID: CGRect] = [:]
         let snapshot = PanelSnapshot(
             link: .ready,
             heightCM: 84,
@@ -46,11 +49,21 @@ enum UISelfTest {
             message: nil,
             presets: [1: 75, 2: 97, 3: 110, 4: 84]
         )
-        let view = PanelView(
+        let model = PanelModel(
             snapshot: snapshot,
-            actions: actions,
-            onKeyFrames: { frames = $0 }
+            preset: { recorder.events.append(.slot($0)) },
+            save: { _ in
+                recorder.events.append(.save)
+                return true
+            },
+            holdBegan: { recorder.events.append(.holdBegan($0)) },
+            holdEnded: { recorder.events.append(.holdEnded) },
+            stop: { recorder.events.append(.stop) },
+            quit: { recorder.events.append(.quit) }
         )
+        model.panelDidOpen()
+        var frames: [PanelKeyID: CGRect] = [:]
+        let view = UISelfTestHost(model: model, onKeyFrames: { frames = $0 })
 
         let size = NSSize(width: 500, height: 120)
         let window = NSWindow(
@@ -84,13 +97,10 @@ enum UISelfTest {
                 recorder: recorder
             )
         }
-        failures += checkFlat(
-            key: .save,
-            label: "flat key S",
-            expected: .save,
+        failures += checkSaveKey(
             frames: frames,
             window: window,
-            recorder: recorder
+            model: model
         )
         failures += checkFlat(
             key: .stop,
@@ -116,6 +126,22 @@ enum UISelfTest {
             frames: frames,
             window: window,
             recorder: recorder
+        )
+        failures += checkForcedHold(
+            key: .up,
+            direction: .up,
+            frames: frames,
+            window: window,
+            recorder: recorder,
+            model: model
+        )
+        failures += checkClosedPanel(
+            key: .up,
+            direction: .up,
+            frames: frames,
+            window: window,
+            recorder: recorder,
+            model: model
         )
 
         window.orderOut(nil)
@@ -146,6 +172,35 @@ enum UISelfTest {
             return 1
         }
         print("PASS \(label)")
+        return 0
+    }
+
+    private static func checkSaveKey(
+        frames: [PanelKeyID: CGRect],
+        window: NSWindow,
+        model: PanelModel
+    ) -> Int {
+        guard let frame = frames[.save] else {
+            print("FAIL flat key S: no frame reported")
+            return 1
+        }
+        let point = windowPoint(for: frame)
+
+        send(.leftMouseDown, at: point, pressure: 1, to: window)
+        send(.leftMouseUp, at: point, pressure: 0, to: window)
+        pump(0.12)
+        let armed = model.snapshot.saveArmed
+
+        send(.leftMouseDown, at: point, pressure: 1, to: window)
+        send(.leftMouseUp, at: point, pressure: 0, to: window)
+        pump(0.12)
+        let disarmed = !model.snapshot.saveArmed
+
+        guard armed && disarmed else {
+            print("FAIL flat key S: armed \(armed), disarmed \(disarmed)")
+            return 1
+        }
+        print("PASS flat key S (arm, disarm)")
         return 0
     }
 
@@ -185,6 +240,117 @@ enum UISelfTest {
 
         if failures == 0 {
             print("PASS \(label) (press, release, press again)")
+        }
+        return failures
+    }
+
+    private static func checkForcedHold(
+        key: PanelKeyID,
+        direction: MoveDirection,
+        frames: [PanelKeyID: CGRect],
+        window: NSWindow,
+        recorder: UISelfTestRecorder,
+        model: PanelModel
+    ) -> Int {
+        guard let frame = frames[key] else {
+            print("FAIL forced hold: no frame reported")
+            return 1
+        }
+        let point = windowPoint(for: frame)
+        var failures = 0
+
+        recorder.reset()
+        send(.leftMouseDown, at: point, pressure: 1, to: window)
+        pump(0.15)
+        if recorder.events != [.holdBegan(direction)] {
+            print("FAIL forced hold: first press gave \(recorder.events)")
+            failures += 1
+        }
+
+        model.endHold()
+        pump(0.15)
+        recorder.reset()
+
+        // The mouse is still down. A drag must not start a second hold.
+        send(.leftMouseDragged, at: point, pressure: 1, to: window)
+        pump(0.15)
+        if recorder.events.contains(where: {
+            if case .holdBegan = $0 { return true }
+            return false
+        }) {
+            print("FAIL forced hold: drag restarted the hold, events \(recorder.events)")
+            failures += 1
+        }
+
+        send(.leftMouseUp, at: point, pressure: 0, to: window)
+        pump(0.15)
+        recorder.reset()
+
+        send(.leftMouseDown, at: point, pressure: 1, to: window)
+        pump(0.15)
+        let beganAgain = recorder.events == [.holdBegan(direction)]
+        send(.leftMouseUp, at: point, pressure: 0, to: window)
+        pump(0.15)
+        let endedAgain = recorder.events == [.holdBegan(direction), .holdEnded]
+
+        if !beganAgain || !endedAgain {
+            print(
+                "FAIL forced hold: press after release began \(beganAgain), "
+                    + "ended \(endedAgain), events \(recorder.events)"
+            )
+            failures += 1
+        }
+
+        if failures == 0 {
+            print("PASS forced hold (force end, drag, release, press again)")
+        }
+        return failures
+    }
+
+    private static func checkClosedPanel(
+        key: PanelKeyID,
+        direction: MoveDirection,
+        frames: [PanelKeyID: CGRect],
+        window: NSWindow,
+        recorder: UISelfTestRecorder,
+        model: PanelModel
+    ) -> Int {
+        guard let frame = frames[key] else {
+            print("FAIL closed panel: no frame reported")
+            return 1
+        }
+        let point = windowPoint(for: frame)
+        var failures = 0
+
+        model.panelWillClose()
+        recorder.reset()
+        send(.leftMouseDown, at: point, pressure: 1, to: window)
+        pump(0.15)
+        let beganWhileClosed = recorder.events.contains(where: {
+            if case .holdBegan = $0 { return true }
+            return false
+        })
+        send(.leftMouseUp, at: point, pressure: 0, to: window)
+        pump(0.15)
+        if beganWhileClosed {
+            print("FAIL closed panel: press began a hold, events \(recorder.events)")
+            failures += 1
+        }
+
+        model.panelDidOpen()
+        recorder.reset()
+        send(.leftMouseDown, at: point, pressure: 1, to: window)
+        pump(0.15)
+        let beganAfterOpen = recorder.events == [.holdBegan(direction)]
+        send(.leftMouseUp, at: point, pressure: 0, to: window)
+        pump(0.15)
+        if !beganAfterOpen {
+            print("FAIL closed panel: reopening did not restore the hold, events \(recorder.events)")
+            failures += 1
+        }
+
+        if failures == 0 {
+            print("PASS closed panel (ignored while closed, works after open)")
         }
         return failures
     }

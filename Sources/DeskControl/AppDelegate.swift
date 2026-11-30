@@ -39,8 +39,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         self.model = model
 
         let panel = PanelController(model: model, statusItem: item)
-        panel.onOpen = { [weak desk] in desk?.wake() }
-        panel.onClose = { [weak model] in model?.endHold() }
+        panel.onOpen = { [weak desk, weak model] in
+            model?.panelDidOpen()
+            desk?.wake()
+        }
+        panel.onClose = { [weak model] in
+            model?.panelWillClose()
+            model?.endHold()
+        }
         panel.onMouseUp = { [weak model] in model?.endHold() }
         panelController = panel
 

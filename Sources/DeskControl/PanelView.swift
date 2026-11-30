@@ -103,6 +103,9 @@ final class PanelModel: ObservableObject {
     private var saveTimer: Timer?
     private var blinkTimer: Timer?
     private var blinkSteps = 0
+    private var panelIsOpen = false
+    private var ignoreHoldUntilEnd = false
+    private var isHolding = false
 
     init(
         snapshot: PanelSnapshot,
@@ -128,10 +131,12 @@ final class PanelModel: ObservableObject {
             self?.toggleSave()
         }
         actions.holdBegan = { [weak self] direction in
-            self?.holdBeganAction(direction)
+            guard let self, self.panelIsOpen, !self.ignoreHoldUntilEnd else { return }
+            self.isHolding = true
+            self.holdBeganAction(direction)
         }
         actions.holdEnded = { [weak self] in
-            self?.endHold()
+            self?.endHoldFromGesture()
         }
         actions.stop = { [weak self] in
             self?.stopAction()
@@ -158,10 +163,38 @@ final class PanelModel: ObservableObject {
         }
     }
 
+    func panelDidOpen() {
+        panelIsOpen = true
+        ignoreHoldUntilEnd = false
+        isHolding = false
+    }
+
+    func panelWillClose() {
+        panelIsOpen = false
+    }
+
     func endHold() {
+        let wasHolding = isHolding
+        if wasHolding {
+            ignoreHoldUntilEnd = true
+        }
+        isHolding = false
         var next = snapshot
         next.holdGeneration &+= 1
         snapshot = next
+        if wasHolding {
+            holdEndedAction()
+        }
+    }
+
+    private func endHoldFromGesture() {
+        if ignoreHoldUntilEnd {
+            ignoreHoldUntilEnd = false
+            isHolding = false
+            return
+        }
+        guard isHolding else { return }
+        isHolding = false
         holdEndedAction()
     }
 
