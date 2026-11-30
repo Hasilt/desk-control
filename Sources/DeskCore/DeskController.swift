@@ -291,13 +291,16 @@ public final class DeskController {
     private func handleLinkState(_ state: LinkState) {
         linkState = state
         if state != .ready {
-            // A lost link can send nothing. It must never resume a move.
+            // A lost link can send nothing. It must never resume a move, and
+            // no reading from the old connection may stay live.
             move = nil
             activity = .idle
             wakeDeadline = nil
             wakeSlot = nil
             wakeTarget = nil
             stopRepeats.removeAll()
+            lastTrustedReading = nil
+            lastReadingAt = nil
             message = nil
         }
         publish()
@@ -308,6 +311,9 @@ public final class DeskController {
 
         switch reading.status {
         case .other(let rawValue):
+            // An error status never leaves an earlier reading live.
+            lastTrustedReading = nil
+            lastReadingAt = nil
             let text = String(format: "Desk reported status %02x", rawValue)
             if move != nil || activity != .idle {
                 abortMove(text, at: time, message: text)
@@ -550,8 +556,12 @@ public final class DeskController {
 
     private func publish() {
         let time = now()
+        let isLive = lastTrustedReading != nil
+            && (lastReadingAt.map { time - $0 < 1 } ?? false)
         let movement: MoveDirection?
-        if linkState == .ready, let status = lastTrustedReading?.status {
+        if linkState == .ready,
+           isLive,
+           let status = lastTrustedReading?.status {
             switch status {
             case .movingUp: movement = .up
             case .movingDown: movement = .down
@@ -564,7 +574,7 @@ public final class DeskController {
         let next = DeskSnapshot(
             link: linkState,
             heightCM: presets.lastKnownHeightCM,
-            isLive: lastReadingAt.map { time - $0 < 1 } ?? false,
+            isLive: isLive,
             movement: movement,
             activity: activity,
             message: message,

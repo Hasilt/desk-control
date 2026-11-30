@@ -665,4 +665,56 @@ final class DeskControllerTests: XCTestCase {
         XCTAssertEqual(h.controller.snapshot.heightCM, 84)
         XCTAssertEqual(h.presets.lastKnownHeightCM, 84)
     }
+
+    @MainActor
+    func testPresetAfterErrorStatusWaitsForAValidReading() {
+        let h = Harness()
+        h.presets.save(heightCM: 90, slot: 1)
+        h.read(.stopped, 84)
+        h.read(after: 0.1, .other(0x64), 84)
+        h.link.sent.removeAll()
+
+        h.controller.goToPreset(1)
+        XCTAssertEqual(h.activity, .waking)
+        XCTAssertEqual(h.link.sent, [.stop])
+        XCTAssertTrue(h.moves.isEmpty)
+
+        h.read(after: 0.4, .stopped, 84)
+        XCTAssertEqual(h.activity, .preset(slot: 1, targetCM: 90))
+        XCTAssertEqual(h.moves, [.up])
+    }
+
+    @MainActor
+    func testLinkLossWhileMovingForgetsLiveReadingAndMovement() {
+        let h = Harness()
+        h.read(.stopped, 84)
+        h.controller.holdBegan(.up)
+        h.read(after: 0.1, .movingUp, 85)
+        XCTAssertEqual(h.controller.snapshot.movement, .up)
+        XCTAssertTrue(h.controller.snapshot.isLive)
+
+        h.link.become(.searching)
+        XCTAssertNil(h.controller.snapshot.movement)
+        XCTAssertFalse(h.controller.snapshot.isLive)
+        XCTAssertEqual(h.controller.snapshot.heightCM, 85)
+
+        h.link.become(.ready)
+        h.advance(0.1)
+        XCTAssertNil(h.controller.snapshot.movement)
+        XCTAssertFalse(h.controller.snapshot.isLive)
+        XCTAssertEqual(h.controller.snapshot.heightCM, 85)
+    }
+
+    @MainActor
+    func testMovementArrowClearsAfterOneSecondWithoutReadings() {
+        let h = Harness()
+        h.read(.movingUp, 85)
+        XCTAssertEqual(h.controller.snapshot.movement, .up)
+        XCTAssertTrue(h.controller.snapshot.isLive)
+
+        h.advance(1.05)
+        XCTAssertNil(h.controller.snapshot.movement)
+        XCTAssertFalse(h.controller.snapshot.isLive)
+        XCTAssertEqual(h.controller.snapshot.heightCM, 85)
+    }
 }
