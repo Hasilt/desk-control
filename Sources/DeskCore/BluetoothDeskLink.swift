@@ -102,21 +102,22 @@ public final class BluetoothDeskLink: NSObject, DeskLink {
 
 extension BluetoothDeskLink: @preconcurrency CBCentralManagerDelegate {
     public func centralManagerDidUpdateState(_ central: CBCentralManager) {
-        switch central.state {
+        let centralState = BluetoothLinkPolicy.CentralState(central.state)
+        if BluetoothLinkPolicy.shouldForgetConnection(for: centralState) {
+            stopScan()
+            clearConnection()
+        }
+
+        switch centralState {
         case .poweredOn:
             if started {
                 startScan()
             }
         case .unauthorized:
-            stopScan()
-            clearConnection()
             setState(.unauthorized)
         case .poweredOff, .unsupported:
-            stopScan()
-            clearConnection()
             setState(.bluetoothOff)
-        default:
-            stopScan()
+        case .resetting, .unknown:
             setState(.searching)
         }
     }
@@ -168,6 +169,20 @@ extension BluetoothDeskLink: @preconcurrency CBCentralManagerDelegate {
         guard started else { return }
         setState(.searching)
         startScan()
+    }
+}
+
+private extension BluetoothLinkPolicy.CentralState {
+    init(_ state: CBManagerState) {
+        switch state {
+        case .poweredOn: self = .poweredOn
+        case .unauthorized: self = .unauthorized
+        case .poweredOff: self = .poweredOff
+        case .unsupported: self = .unsupported
+        case .resetting: self = .resetting
+        case .unknown: self = .unknown
+        @unknown default: self = .unknown
+        }
     }
 }
 
