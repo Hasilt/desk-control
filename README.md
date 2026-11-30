@@ -18,22 +18,6 @@ styled after a desk keypad.
 - Stops sending movement commands on stalls, lost readings, wrong-way movement,
   unexpected desk status, disconnects and Mac sleep
 
-## Screenshots
-
-Rendered by the app from sample data.
-
-| Moving up | Preset moving down |
-|---|---|
-| ![Moving up](docs/screenshots/2-moving-up.png) | ![Preset moving down](docs/screenshots/3-preset-down.png) |
-
-| Saving a preset | Three-digit height |
-|---|---|
-| ![Save armed](docs/screenshots/4-save-armed.png) | ![Height of 112 cm while moving](docs/screenshots/8-three-digits.png) |
-
-| Last known height | Bluetooth off | Problem message |
-|---|---|---|
-| ![Dimmed last known height](docs/screenshots/5-last-known.png) | ![Bluetooth off](docs/screenshots/6-bluetooth-off.png) | ![A long message on two lines](docs/screenshots/7-long-message.png) |
-
 ## Compatibility
 
 | | |
