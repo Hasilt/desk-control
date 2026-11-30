@@ -14,6 +14,11 @@ let package = Package(
             ])]
         ),
         .target(name: "DeskCore"),
+        .executableTarget(
+            name: "DeskControl",
+            dependencies: ["DeskCore"],
+            exclude: ["Info.plist"]
+        ),
         .testTarget(name: "DeskCoreTests", dependencies: ["DeskCore"]),
     ]
 )
